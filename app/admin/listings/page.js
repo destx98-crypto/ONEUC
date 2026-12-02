@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useEffect, useState, useCallback } from 'react';
 
 const api = async (path, method = 'GET', body) => {
@@ -39,6 +40,12 @@ export default function AdminListings() {
 
   return (
     <div style={{ padding: 12, color: '#fff', fontFamily: 'sans-serif' }}>
+      <div style={{ display: 'flex', gap: 12, marginBottom: 10 }}>
+        <Link href="/" style={{ color: '#f5a623' }}>← Bosh</Link>
+        <Link href="/admin" style={{ color: '#f5a623' }}>Yangilik/Paket</Link>
+        <Link href="/admin/listings" style={{ color: '#f5a623' }}>E'lonlar</Link>
+      </div>
+
       <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
         {TABS.map(([k, n]) => (
           <button key={k} style={{ ...btn, margin: 0, opacity: st === k ? 1 : 0.5 }} onClick={() => setSt(k)}>{n}</button>
