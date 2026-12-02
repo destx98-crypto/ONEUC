@@ -5,6 +5,8 @@ import { supabase } from '../../../lib/supabase';
 const CATS = ['account', 'xsuit', 'skin'];
 const PUB = 'id,category,title,description,price_uzs,details,screenshots,created_at';
 const DETAIL_KEYS = ['level', 'xsuit_count', 'rank', 'note'];
+const IMG_BASE =
+  (process.env.SUPABASE_URL || '').replace(/\/+$/, '') + '/storage/v1/object/public/listings/';
 
 export async function GET(req) {
   const a = await requireUser(req);
@@ -36,7 +38,7 @@ export async function POST(req) {
 
   const { data: bl } = await supabase
     .from('blacklist').select('id').eq('telegram_id', a.user.telegram_id).limit(1);
-  if (bl && bl.length) return NextResponse.json({ error: 'Ruxsat yo\'q' }, { status: 403 });
+  if (bl && bl.length) return NextResponse.json({ error: "Ruxsat yo'q" }, { status: 403 });
 
   const b = await req.json().catch(() => ({}));
   const title = String(b.title || '').trim();
@@ -53,16 +55,17 @@ export async function POST(req) {
     if (d[k] !== undefined && d[k] !== '') details[k] = String(d[k]).trim().slice(0, 200);
   }
 
+  // Faqat o'z Storage'imizdagi rasmlar qabul qilinadi
   const shots = Array.isArray(b.screenshots) ? b.screenshots : [];
   const screenshots = shots
     .map((s) => String(s).trim())
-    .filter((s) => s.startsWith('https://') && s.length <= 500)
+    .filter((s) => s.startsWith(IMG_BASE) && s.length <= 500)
     .slice(0, 5);
 
   const { count } = await supabase
     .from('listings').select('id', { count: 'exact', head: true })
     .eq('seller_id', a.user.id).eq('status', 'pending');
-  if (count >= 5) return NextResponse.json({ error: 'Kutilayotgan e\'lonlar ko\'p (max 5)' }, { status: 429 });
+  if (count >= 5) return NextResponse.json({ error: "Kutilayotgan e'lonlar ko'p (max 5)" }, { status: 429 });
 
   const { data, error } = await supabase
     .from('listings')
@@ -84,6 +87,6 @@ export async function PATCH(req) {
     .in('status', ['pending', 'active', 'rejected'])
     .select('id').maybeSingle();
   if (error) return NextResponse.json({ error: 'db' }, { status: 500 });
-  if (!data) return NextResponse.json({ error: 'Olib bo\'lmaydi' }, { status: 409 });
+  if (!data) return NextResponse.json({ error: "Olib bo'lmaydi" }, { status: 409 });
   return NextResponse.json({ ok: true });
 }
