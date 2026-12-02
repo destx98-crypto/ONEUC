@@ -1,0 +1,140 @@
+'use client';
+import { useEffect, useState, useCallback } from 'react';
+
+const api = async (path, method = 'GET', body) => {
+  const r = await fetch(path, {
+    method,
+    headers: {
+      'content-type': 'application/json',
+      'x-init-data': window.Telegram?.WebApp?.initData || '',
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Xato');
+  return j;
+};
+
+const CAT = { account: 'Akkaunt', xsuit: 'X-kostyum', skin: 'Skin' };
+const ST = { pending: 'Tekshirilmoqda', active: 'Faol', rejected: 'Rad etilgan', reserved: 'Band', sold: 'Sotilgan' };
+const box = { background: '#1c1c1e', borderRadius: 12, padding: 12, marginBottom: 10 };
+const inp = { width: '100%', padding: 10, borderRadius: 8, border: '1px solid #333', background: '#111', color: '#fff', marginBottom: 8, boxSizing: 'border-box' };
+const btn = { padding: '10px 14px', borderRadius: 8, border: 0, background: '#f5a623', color: '#000', fontWeight: 700 };
+const fmt = (n) => Number(n).toLocaleString('ru-RU') + " so'm";
+
+const empty = { category: 'account', title: '', description: '', price_uzs: '', level: '', xsuit_count: '', shot: '' };
+
+export default function Market() {
+  const [tab, setTab] = useState('list');
+  const [cat, setCat] = useState('');
+  const [items, setItems] = useState([]);
+  const [mine, setMine] = useState([]);
+  const [f, setF] = useState(empty);
+  const [msg, setMsg] = useState('');
+  const [ok, setOk] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      if (tab === 'list') {
+        const r = await api('/api/listings' + (cat ? '?category=' + cat : ''));
+        setItems(r.items);
+      } else if (tab === 'mine') {
+        const r = await api('/api/listings?mine=1');
+        setMine(r.items);
+      }
+      setMsg('');
+    } catch (e) { setMsg(e.message); }
+  }, [tab, cat]);
+
+  useEffect(() => { window.Telegram?.WebApp?.ready(); }, []);
+  useEffect(() => { load(); }, [load]);
+
+  const submit = async () => {
+    setOk(''); setMsg('');
+    try {
+      await api('/api/listings', 'POST', {
+        category: f.category,
+        title: f.title,
+        description: f.description,
+        price_uzs: Number(f.price_uzs),
+        details: { level: f.level, xsuit_count: f.xsuit_count },
+        screenshots: f.shot ? [f.shot] : [],
+      });
+      setF(empty);
+      setOk("E'lon yuborildi. Admin tasdiqlagach ko'rinadi.");
+    } catch (e) { setMsg(e.message); }
+  };
+
+  const removeOwn = async (id) => {
+    if (!confirm("E'lon olib tashlansinmi?")) return;
+    try { await api('/api/listings', 'PATCH', { id }); await load(); } catch (e) { setMsg(e.message); }
+  };
+
+  const Card = ({ x, own }) => (
+    <div style={box}>
+      {x.screenshots?.[0] && (
+        <img src={x.screenshots[0]} alt="" style={{ width: '100%', borderRadius: 8, marginBottom: 8 }} />
+      )}
+      <div style={{ opacity: 0.7, fontSize: 12 }}>{CAT[x.category]}{own ? ' · ' + (ST[x.status] || x.status) : ''}</div>
+      <b>{x.title}</b>
+      {x.description && <div style={{ fontSize: 14, margin: '6px 0', opacity: 0.85 }}>{x.description}</div>}
+      <div style={{ fontSize: 13, opacity: 0.8 }}>
+        {x.details?.level && <span>Level: {x.details.level} </span>}
+        {x.details?.xsuit_count && <span>X-kostyum: {x.details.xsuit_count}</span>}
+      </div>
+      <div style={{ color: '#f5a623', fontWeight: 700, margin: '8px 0' }}>{fmt(x.price_uzs)}</div>
+      {own ? (
+        x.status !== 'rejected' || true ? (
+          <button style={{ ...btn, background: '#ff6b6b' }} onClick={() => removeOwn(x.id)}>Olib tashlash</button>
+        ) : null
+      ) : (
+        <button style={{ ...btn, opacity: 0.5 }} disabled>Sotib olish (tez orada)</button>
+      )}
+    </div>
+  );
+
+  return (
+    <div style={{ padding: 12, color: '#fff', fontFamily: 'sans-serif' }}>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+        {[['list', 'Bozor'], ['add', "Sotish"], ['mine', 'Meniki']].map(([k, n]) => (
+          <button key={k} style={{ ...btn, opacity: tab === k ? 1 : 0.5 }} onClick={() => setTab(k)}>{n}</button>
+        ))}
+      </div>
+      {msg && <div style={{ ...box, color: '#ff6b6b' }}>{msg}</div>}
+      {ok && <div style={{ ...box, color: '#6bff95' }}>{ok}</div>}
+
+      {tab === 'list' && (
+        <>
+          <select style={inp} value={cat} onChange={(e) => setCat(e.target.value)}>
+            <option value="">Hammasi</option>
+            {Object.entries(CAT).map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+          </select>
+          {items.length === 0 && <div style={{ opacity: 0.6 }}>E'lonlar yo'q</div>}
+          {items.map((x) => <Card key={x.id} x={x} />)}
+        </>
+      )}
+
+      {tab === 'add' && (
+        <div style={box}>
+          <select style={inp} value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}>
+            {Object.entries(CAT).map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+          </select>
+          <input style={inp} placeholder="Sarlavha" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} />
+          <textarea style={{ ...inp, minHeight: 80 }} placeholder="Tavsif" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />
+          <input style={inp} type="number" placeholder="Narx (so'm)" value={f.price_uzs} onChange={(e) => setF({ ...f, price_uzs: e.target.value })} />
+          <input style={inp} placeholder="Level (ixtiyoriy)" value={f.level} onChange={(e) => setF({ ...f, level: e.target.value })} />
+          <input style={inp} placeholder="X-kostyum soni (ixtiyoriy)" value={f.xsuit_count} onChange={(e) => setF({ ...f, xsuit_count: e.target.value })} />
+          <input style={inp} placeholder="Rasm havolasi https:// (ixtiyoriy)" value={f.shot} onChange={(e) => setF({ ...f, shot: e.target.value })} />
+          <button style={btn} onClick={submit}>Yuborish</button>
+        </div>
+      )}
+
+      {tab === 'mine' && (
+        <>
+          {mine.length === 0 && <div style={{ opacity: 0.6 }}>E'lonlaringiz yo'q</div>}
+          {mine.map((x) => <Card key={x.id} x={x} own />)}
+        </>
+      )}
+    </div>
+  );
+}
