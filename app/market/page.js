@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useState, useCallback } from 'react';
 
 const api = async (path, method = 'GET', body) => {
@@ -53,6 +54,7 @@ const empty = { category: 'account', title: '', description: '', price_uzs: '', 
 const MAX_SHOTS = 5;
 
 export default function Market() {
+  const router = useRouter();
   const [tab, setTab] = useState('list');
   const [cat, setCat] = useState('');
   const [items, setItems] = useState([]);
@@ -112,6 +114,14 @@ export default function Market() {
     try { await api('/api/listings', 'PATCH', { id }); await load(); } catch (e) { setMsg(e.message); }
   };
 
+  const buy = async (x) => {
+    if (!confirm(`"${x.title}" ni ${fmt(x.price_uzs)} ga sotib olasizmi?`)) return;
+    try {
+      await api('/api/deals', 'POST', { listing_id: x.id });
+      router.push('/deals');
+    } catch (e) { setMsg(e.message); await load(); }
+  };
+
   const Card = ({ x, own }) => (
     <div style={box}>
       {x.screenshots?.length > 0 && (
@@ -130,16 +140,21 @@ export default function Market() {
       </div>
       <div style={{ color: '#f5a623', fontWeight: 700, margin: '8px 0' }}>{fmt(x.price_uzs)}</div>
       {own ? (
-        <button style={{ ...btn, background: '#ff6b6b' }} onClick={() => removeOwn(x.id)}>Olib tashlash</button>
+        ['pending', 'active', 'rejected'].includes(x.status) && (
+          <button style={{ ...btn, background: '#ff6b6b' }} onClick={() => removeOwn(x.id)}>Olib tashlash</button>
+        )
       ) : (
-        <button style={{ ...btn, opacity: 0.5 }} disabled>Sotib olish (tez orada)</button>
+        <button style={btn} onClick={() => buy(x)}>Sotib olish</button>
       )}
     </div>
   );
 
   return (
     <div style={{ padding: 12, color: '#fff', fontFamily: 'sans-serif' }}>
-      <Link href="/" style={{ color: '#f5a623', display: 'block', marginBottom: 10 }}>← Bosh sahifa</Link>
+      <div style={{ display: 'flex', gap: 12, marginBottom: 10 }}>
+        <Link href="/" style={{ color: '#f5a623' }}>← Bosh sahifa</Link>
+        <Link href="/deals" style={{ color: '#f5a623' }}>Bitimlarim</Link>
+      </div>
 
       <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
         {[['list', 'Bozor'], ['add', 'Sotish'], ['mine', 'Meniki']].map(([k, n]) => (
