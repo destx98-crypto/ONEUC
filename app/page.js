@@ -163,7 +163,12 @@ export default function App() {
 
       {tab === 'admin' && me.role === 'admin' && (
         <>
-          <h2>Admin: buyurtmalar</h2>
+          <h2>Admin</h2>
+          <div className="card">
+            <a href="/admin" style={{ color: '#f5a623', display: 'block', marginBottom: 10 }}>Yangilik va paketlar →</a>
+            <a href="/admin/listings" style={{ color: '#f5a623', display: 'block' }}>E'lonlarni tasdiqlash →</a>
+          </div>
+          <h2>Buyurtmalar</h2>
           {adminOrders.map((o) => (
             <div className="card" key={o.id}>
               <div className="row">
@@ -209,6 +214,7 @@ export default function App() {
         <button className={tab === 'shop' ? 'on' : ''} onClick={() => setTab('shop')}>Do'kon</button>
         <button className={tab === 'news' ? 'on' : ''} onClick={() => setTab('news')}>Yangilik</button>
         <button className={tab === 'orders' ? 'on' : ''} onClick={() => { setNote(''); setTab('orders'); }}>Buyurtma</button>
+        <button onClick={() => { window.location.href = '/market'; }}>Bozor</button>
         {me.role === 'admin' && (
           <button className={tab === 'admin' ? 'on' : ''} onClick={() => setTab('admin')}>Admin</button>
         )}
