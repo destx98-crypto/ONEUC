@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useEffect, useState, useCallback } from 'react';
 
 const api = async (path, method = 'GET', body) => {
@@ -84,9 +85,7 @@ export default function Market() {
       </div>
       <div style={{ color: '#f5a623', fontWeight: 700, margin: '8px 0' }}>{fmt(x.price_uzs)}</div>
       {own ? (
-        x.status !== 'rejected' || true ? (
-          <button style={{ ...btn, background: '#ff6b6b' }} onClick={() => removeOwn(x.id)}>Olib tashlash</button>
-        ) : null
+        <button style={{ ...btn, background: '#ff6b6b' }} onClick={() => removeOwn(x.id)}>Olib tashlash</button>
       ) : (
         <button style={{ ...btn, opacity: 0.5 }} disabled>Sotib olish (tez orada)</button>
       )}
@@ -95,8 +94,10 @@ export default function Market() {
 
   return (
     <div style={{ padding: 12, color: '#fff', fontFamily: 'sans-serif' }}>
+      <Link href="/" style={{ color: '#f5a623', display: 'block', marginBottom: 10 }}>← Bosh sahifa</Link>
+
       <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-        {[['list', 'Bozor'], ['add', "Sotish"], ['mine', 'Meniki']].map(([k, n]) => (
+        {[['list', 'Bozor'], ['add', 'Sotish'], ['mine', 'Meniki']].map(([k, n]) => (
           <button key={k} style={{ ...btn, opacity: tab === k ? 1 : 0.5 }} onClick={() => setTab(k)}>{n}</button>
         ))}
       </div>
