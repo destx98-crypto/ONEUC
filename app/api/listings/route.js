@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { requireUser } from '../../../lib/auth';
 import { supabase } from '../../../lib/supabase';
+import { notifyAdmins } from '../../../lib/notify';
+import { expireStale } from '../../../lib/expire';
 
 const CATS = ['account', 'xsuit', 'skin'];
 const PUB = 'id,category,title,description,price_uzs,details,screenshots,created_at';
@@ -15,6 +17,8 @@ export async function GET(req) {
   const mine = u.searchParams.get('mine') === '1';
   const cat = u.searchParams.get('category');
   const offset = Math.max(0, parseInt(u.searchParams.get('offset')) || 0);
+
+  if (!mine) await expireStale();
 
   let q = supabase
     .from('listings')
@@ -72,10 +76,12 @@ export async function POST(req) {
     .insert({ seller_id: a.user.id, category: b.category, title, description, price_uzs: price, details, screenshots })
     .select('id,status').single();
   if (error) return NextResponse.json({ error: 'db' }, { status: 500 });
+
+  await notifyAdmins(`Yangi e'lon tekshiruvga: ${title}, ${price.toLocaleString('ru-RU')} so'm`);
   return NextResponse.json({ item: data });
 }
 
-// Sotuvchi o'z e'lonini olib tashlaydi (o'chirmaydi, status = removed)
+// Sotuvchi o'z e'lonini ro'yxatdan olib tashlaydi (o'chirmaydi, status = removed)
 export async function PATCH(req) {
   const a = await requireUser(req);
   if (a.res) return a.res;
@@ -84,7 +90,7 @@ export async function PATCH(req) {
   const { data, error } = await supabase
     .from('listings').update({ status: 'removed' })
     .eq('id', b.id).eq('seller_id', a.user.id)
-    .in('status', ['pending', 'active', 'rejected'])
+    .in('status', ['pending', 'active', 'rejected', 'sold'])
     .select('id').maybeSingle();
   if (error) return NextResponse.json({ error: 'db' }, { status: 500 });
   if (!data) return NextResponse.json({ error: "Olib bo'lmaydi" }, { status: 409 });
