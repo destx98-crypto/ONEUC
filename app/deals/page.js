@@ -1,21 +1,11 @@
 'use client';
 import Link from 'next/link';
 import { useEffect, useState, useCallback } from 'react';
+import Shell from '../../components/Shell';
+import Dialog from '../../components/Dialog';
 import Chat from '../../components/Chat';
-
-const api = async (path, method = 'GET', body) => {
-  const r = await fetch(path, {
-    method,
-    headers: {
-      'content-type': 'application/json',
-      'x-init-data': window.Telegram?.WebApp?.initData || '',
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || 'Xato');
-  return j;
-};
+import Ic from '../../components/Icons';
+import { api, fmt } from '../../lib/client';
 
 const ST = {
   awaiting_payment: "To'lov kutilmoqda",
@@ -23,13 +13,10 @@ const ST = {
   delivered: 'Yetkazildi, tasdiqlang',
   confirmed: "Tasdiqlandi, to'lov sotuvchiga o'tkaziladi",
   released: 'Yakunlandi',
-  disputed: 'Nizo, admin ko\'rmoqda',
+  disputed: "Nizo, admin ko'rmoqda",
   refunded: 'Pul qaytarildi',
   cancelled: 'Bekor qilindi',
 };
-const box = { background: '#1c1c1e', borderRadius: 12, padding: 12, marginBottom: 10 };
-const btn = { padding: '10px 14px', borderRadius: 8, border: 0, background: '#f5a623', color: '#000', fontWeight: 700, marginRight: 8, marginTop: 6 };
-const fmt = (n) => Number(n).toLocaleString('ru-RU') + " so'm";
 
 export default function Deals() {
   const [items, setItems] = useState([]);
@@ -38,6 +25,7 @@ export default function Deals() {
   const [pay, setPay] = useState('');
   const [open, setOpen] = useState('');
   const [msg, setMsg] = useState('');
+  const [dlg, setDlg] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -53,50 +41,44 @@ export default function Deals() {
     try { await api('/api/deals', 'PATCH', { id, action, reason }); await load(); }
     catch (e) { setMsg(e.message); }
   };
+  const ask = (text, onYes, extra = {}) => setDlg({ text, onYes, ...extra });
 
   return (
-    <div style={{ padding: 12, color: '#fff', fontFamily: 'sans-serif' }}>
-      <div style={{ display: 'flex', gap: 12, marginBottom: 10 }}>
-        <Link href="/" style={{ color: '#f5a623' }}>← Bosh</Link>
-        <Link href="/market" style={{ color: '#f5a623' }}>Bozor</Link>
-        {role === 'admin' && <Link href="/admin/deals" style={{ color: '#f5a623' }}>Admin: bitimlar</Link>}
-      </div>
-      <h2 style={{ margin: '0 0 10px' }}>Bitimlarim</h2>
-      {msg && <div style={{ ...box, color: '#ff6b6b' }}>{msg}</div>}
-      {items.length === 0 && <div style={{ opacity: 0.6 }}>Bitimlar yo'q</div>}
+    <Shell title="Bitimlarim" active="deals">
+      {role === 'admin' && (
+        <Link href="/admin/deals" className="btn2"><Ic n="admin" size={16} /> Admin: bitimlar</Link>
+      )}
+      {msg && <div className="card err">{msg}</div>}
+      {items.length === 0 && <div className="m">Bitimlar yo'q</div>}
 
       {items.map((d) => {
         const isBuyer = d.buyer_id === me;
         return (
-          <div key={d.id} style={box}>
-            {d.listing?.screenshots?.[0] && (
-              <img src={d.listing.screenshots[0]} alt="" style={{ width: '100%', maxHeight: 180, objectFit: 'cover', borderRadius: 8, marginBottom: 8 }} />
-            )}
-            <div style={{ opacity: 0.7, fontSize: 12 }}>
-              {isBuyer ? 'Siz xaridorsiz' : 'Siz sotuvchisiz'} · Bitim {d.id.slice(0, 8)}
-            </div>
+          <div key={d.id} className="card">
+            {d.listing?.screenshots?.[0] && <img className="nimg" src={d.listing.screenshots[0]} alt="" />}
+            <div className="m">{isBuyer ? 'Siz xaridorsiz' : 'Siz sotuvchisiz'} · Bitim {d.id.slice(0, 8)}</div>
             <b>{d.listing?.title}</b>
-            <div style={{ color: '#f5a623', fontWeight: 700, margin: '6px 0' }}>{fmt(d.amount_uzs)}</div>
-            <div style={{ fontSize: 14 }}>{ST[d.status]}</div>
-            <div style={{ fontSize: 13, opacity: 0.7 }}>
+            <div className="price" style={{ margin: '6px 0' }}>{fmt(d.amount_uzs)}</div>
+            <div className={'st-' + d.status} style={{ fontWeight: 700 }}>{ST[d.status]}</div>
+            <div className="m">
               {isBuyer ? 'Sotuvchi: ' + (d.seller?.first_name || '') : 'Xaridor: ' + (d.buyer?.first_name || '')}
             </div>
 
             {isBuyer && d.status === 'awaiting_payment' && (
-              <div style={{ fontSize: 14, margin: '8px 0', padding: 8, background: '#111', borderRadius: 8 }}>
+              <div className="info">
                 <b>To'lov:</b> {fmt(d.amount_uzs)}<br />
                 {pay}<br />
                 Izohga bitim raqamini yozing: <b>{d.id.slice(0, 8)}</b>. To'lovdan keyin admin tasdiqlaydi.
               </div>
             )}
             {!isBuyer && d.status === 'paid' && (
-              <div style={{ fontSize: 14, margin: '8px 0', padding: 8, background: '#111', borderRadius: 8 }}>
+              <div className="info">
                 To'lov qabul qilindi. Akkaunt ma'lumotlarini pastdagi chatga yozing, keyin "Yetkazdim" ni bosing.
                 Ma'lumotlar admin uchun ham ko'rinadi (nizo dalili).
               </div>
             )}
             {isBuyer && d.status === 'delivered' && (
-              <div style={{ fontSize: 14, margin: '8px 0', padding: 8, background: '#111', borderRadius: 8 }}>
+              <div className="info">
                 Chatdagi ma'lumot bilan akkauntga kiring va tekshiring.
                 Muddat: {d.review_deadline ? new Date(d.review_deadline).toLocaleString('ru-RU') : ''}.
                 Hammasi to'g'ri bo'lsa tasdiqlang, aks holda nizo oching.
@@ -105,22 +87,28 @@ export default function Deals() {
 
             <div>
               {isBuyer && d.status === 'awaiting_payment' && (
-                <button style={{ ...btn, background: '#888' }} onClick={() => confirm('Bitim bekor qilinsinmi?') && act(d.id, 'cancel')}>Bekor qilish</button>
+                <button className="btn2" onClick={() => ask('Bitim bekor qilinsinmi?', () => act(d.id, 'cancel'), { yes: 'Bekor qilish', danger: true })}>
+                  Bekor qilish
+                </button>
               )}
               {!isBuyer && d.status === 'paid' && (
-                <button style={btn} onClick={() => confirm('Ma\'lumot yetkazildimi?') && act(d.id, 'delivered')}>Yetkazdim</button>
+                <button className="btn2 gold" onClick={() => ask("Ma'lumot yetkazildimi?", () => act(d.id, 'delivered'), { yes: 'Yetkazdim' })}>
+                  Yetkazdim
+                </button>
               )}
               {isBuyer && d.status === 'delivered' && (
-                <button style={btn} onClick={() => confirm('Tasdiqlaysizmi? Pul sotuvchiga o\'tadi.') && act(d.id, 'confirm')}>Tasdiqlayman</button>
+                <button className="btn2 gold" onClick={() => ask("Tasdiqlaysizmi? Pul sotuvchiga o'tadi.", () => act(d.id, 'confirm'), { yes: 'Tasdiqlayman' })}>
+                  Tasdiqlayman
+                </button>
               )}
               {['paid', 'delivered'].includes(d.status) && (
-                <button style={{ ...btn, background: '#ff6b6b' }} onClick={() => {
-                  const r = prompt('Nizo sababi');
-                  if (r) act(d.id, 'dispute', r);
-                }}>Nizo</button>
+                <button className="btn2 red" onClick={() => ask('Nizo sababini yozing', (r) => act(d.id, 'dispute', r),
+                  { input: true, min: 5, ph: 'Nima bo\'ldi? (kamida 5 belgi)', yes: 'Nizo ochish', danger: true })}>
+                  Nizo
+                </button>
               )}
               {!['cancelled', 'refunded'].includes(d.status) && (
-                <button style={{ ...btn, background: '#333', color: '#fff' }} onClick={() => setOpen(open === d.id ? '' : d.id)}>
+                <button className="btn2" onClick={() => setOpen(open === d.id ? '' : d.id)}>
                   {open === d.id ? 'Chatni yopish' : 'Chat'}
                 </button>
               )}
@@ -129,6 +117,7 @@ export default function Deals() {
           </div>
         );
       })}
-    </div>
+      <Dialog dlg={dlg} close={() => setDlg(null)} />
+    </Shell>
   );
 }
