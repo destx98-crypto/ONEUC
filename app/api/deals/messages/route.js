@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireUser } from '../../../../lib/auth';
 import { supabase } from '../../../../lib/supabase';
+import { notifyUser } from '../../../../lib/notify';
 
 async function access(a, dealId) {
   const { data: d } = await supabase
@@ -41,5 +42,9 @@ export async function POST(req) {
   const { error } = await supabase
     .from('messages').insert({ deal_id: d.id, sender_id: a.user.id, body });
   if (error) return NextResponse.json({ error: 'db' }, { status: 500 });
+
+  // Faqat umumiy xabar yuboriladi, chat matni Telegram botga chiqmaydi
+  const to = [d.buyer_id, d.seller_id].filter((x) => x !== a.user.id);
+  await Promise.all(to.map((u) => notifyUser(u, `Bitimda yangi xabar (${d.id.slice(0, 8)}). Mini App → Bitimlar.`)));
   return NextResponse.json({ ok: true });
 }
