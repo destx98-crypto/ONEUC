@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { requireUser } from '../../../lib/auth';
 import { supabase } from '../../../lib/supabase';
+import { notifyUser, notifyAdmins } from '../../../lib/notify';
+import { expireStale } from '../../../lib/expire';
 
 const FEE = 0.05;
 const SEL =
@@ -12,6 +14,7 @@ const SEL =
 export async function GET(req) {
   const a = await requireUser(req);
   if (a.res) return a.res;
+  await expireStale();
   const uid = a.user.id;
   const { data, error } = await supabase
     .from('escrow_deals').select(SEL)
@@ -37,7 +40,7 @@ export async function POST(req) {
   if (!b.listing_id) return NextResponse.json({ error: 'listing_id kerak' }, { status: 400 });
 
   const { data: l } = await supabase
-    .from('listings').select('id,seller_id,price_uzs,status').eq('id', b.listing_id).maybeSingle();
+    .from('listings').select('id,seller_id,price_uzs,status,title').eq('id', b.listing_id).maybeSingle();
   if (!l || l.status !== 'active')
     return NextResponse.json({ error: "E'lon band yoki sotilgan" }, { status: 409 });
   if (l.seller_id === a.user.id)
@@ -67,6 +70,11 @@ export async function POST(req) {
     await supabase.from('listings').update({ status: 'active' }).eq('id', l.id).eq('status', 'reserved');
     return NextResponse.json({ error: 'db' }, { status: 500 });
   }
+
+  await Promise.all([
+    notifyAdmins(`Yangi bitim ${deal.id.slice(0, 8)}: ${l.title}, ${Number(l.price_uzs).toLocaleString('ru-RU')} so'm. To'lovni kuting.`),
+    notifyUser(l.seller_id, `E'loningiz uchun xaridor topildi: ${l.title}. To'lov tasdiqlangach xabar beramiz.`),
+  ]);
   return NextResponse.json({ deal, pay_info: process.env.PAY_INFO || '' });
 }
 
@@ -118,5 +126,22 @@ export async function PATCH(req) {
   await supabase.from('audit_log').insert({
     actor_id: uid, action: 'deal_' + b.action, entity: 'escrow_deals', entity_id: d.id,
   });
+
+  const sid = d.id.slice(0, 8);
+  const other = isBuyer ? d.seller_id : d.buyer_id;
+  if (b.action === 'cancel') await notifyUser(d.seller_id, `Xaridor bitimni bekor qildi (${sid}). E'lon yana faol.`);
+  if (b.action === 'delivered') await notifyUser(d.buyer_id, `Sotuvchi akkauntni yetkazdi (${sid}). 24 soat ichida tekshirib tasdiqlang yoki nizo oching.`);
+  if (b.action === 'confirm') {
+    await Promise.all([
+      notifyAdmins(`Xaridor tasdiqladi (${sid}). Sotuvchiga to'lang.`),
+      notifyUser(d.seller_id, `Xaridor tasdiqladi (${sid}). To'lov tez orada o'tkaziladi.`),
+    ]);
+  }
+  if (b.action === 'dispute') {
+    await Promise.all([
+      notifyAdmins(`Nizo ochildi (${sid}): ${reason.slice(0, 200)}`),
+      notifyUser(other, `Bitimda nizo ochildi (${sid}). Admin ko'rib chiqadi.`),
+    ]);
+  }
   return NextResponse.json({ ok: true });
 }
