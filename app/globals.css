@@ -169,3 +169,20 @@ button.slide.on { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+.bal { font-size: 42px; font-weight: 800; color: #FFC21A; line-height: 1.1; text-shadow: 0 0 20px rgba(255,194,26,.4); }
+.case { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.casebox {
+  width: 120px; height: 120px; border-radius: 28px; display: flex; align-items: center; justify-content: center;
+  color: #FFC21A; background: radial-gradient(circle at 30% 25%, #1d4a73, #0b2037); border: 2px solid #2A4A6B;
+  box-shadow: 0 0 36px rgba(143,216,255,.25);
+}
+.casebox.idle { animation: fl 3s ease-in-out infinite; }
+.casebox.shake { animation: shake .35s linear infinite; }
+@keyframes shake {
+  0% { transform: rotate(0); } 25% { transform: rotate(-9deg) scale(1.05); }
+  50% { transform: rotate(0) scale(1.08); } 75% { transform: rotate(9deg) scale(1.05); } 100% { transform: rotate(0); }
+}
+.pop { animation: pop .6s cubic-bezier(.2, 1.4, .4, 1) both; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+@keyframes pop { from { transform: scale(.2); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.res-bomb { color: #FF8A80; }
+.res-win { color: #FFC21A; text-shadow: 0 0 24px rgba(255,194,26,.7); }
