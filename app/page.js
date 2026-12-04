@@ -219,6 +219,7 @@ export default function App() {
         <button className={tab === 'news' ? 'on' : ''} onClick={() => setTab('news')}><Ic n="news" /><span>Yangilik</span></button>
         <button className={tab === 'orders' ? 'on' : ''} onClick={() => { setNote(''); setTab('orders'); }}><Ic n="orders" /><span>Buyurtma</span></button>
         <Link href="/market"><Ic n="market" /><span>Bozor</span></Link>
+                <Link href="/rewards"><Ic n="gift" /><span>Bonus</span></Link>
         {admin && (
           <button className={tab === 'admin' ? 'on' : ''} onClick={() => setTab('admin')}><Ic n="admin" /><span>Admin</span></button>
         )}
