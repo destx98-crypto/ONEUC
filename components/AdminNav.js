@@ -6,6 +6,7 @@ const L = [
   ['/admin', 'Sozlamalar'],
   ['/admin/listings', "E'lonlar"],
   ['/admin/deals', 'Bitimlar'],
+  ['/admin/prizes', 'Sovrinlar'],
   ['/?tab=admin', 'UC buyurtmalar'],
 ];
 
