@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabase } from '../../../../lib/supabase';
 import { requireUser } from '../../../../lib/auth';
 import { sendMessage } from '../../../../lib/bot';
+import { ORDER_TOKEN_STEP } from '../../../../lib/config';
 
 const TEXT = {
   paid: "To'lovingiz qabul qilindi. UC tez orada yetkaziladi.",
@@ -31,7 +32,7 @@ export async function POST(req) {
 
   const { data: order } = await supabase
     .from('orders')
-    .select('id, status, users(telegram_id)')
+    .select('id, status, user_id, amount_uzs, users(telegram_id)')
     .eq('id', body.id)
     .single();
   if (!order) return NextResponse.json({ error: 'not_found' }, { status: 404 });
@@ -42,15 +43,32 @@ export async function POST(req) {
   const { error } = await supabase.from('orders').update({ status: body.status }).eq('id', order.id);
   if (error) return NextResponse.json({ error: 'server_error' }, { status: 500 });
 
+  // Yetkazilgan buyurtma uchun token (bir buyurtmaga bir marta)
+  let bonus = 0;
+  if (body.status === 'delivered') {
+    bonus = Math.floor(Number(order.amount_uzs) / ORDER_TOKEN_STEP);
+    if (bonus > 0) {
+      const { error: le } = await supabase.from('token_ledger').insert({
+        user_id: order.user_id, amount: bonus, reason: 'order', ref_id: order.id,
+      });
+      if (le) bonus = 0;
+    }
+  }
+
   await supabase.from('audit_log').insert({
     actor_id: user.id,
     action: 'order_status',
     entity: 'order',
     entity_id: order.id,
-    data: { from: order.status, to: body.status },
+    data: { from: order.status, to: body.status, tokens: bonus },
   });
 
-  if (order.users?.telegram_id) await sendMessage(order.users.telegram_id, TEXT[body.status]);
+  if (order.users?.telegram_id) {
+    await sendMessage(
+      order.users.telegram_id,
+      TEXT[body.status] + (bonus ? ` +${bonus} ONEUC token berildi (keys ochish uchun).` : '')
+    );
+  }
 
   return NextResponse.json({ ok: true });
 }
