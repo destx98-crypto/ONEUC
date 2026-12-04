@@ -13,6 +13,7 @@ export default function Shell({ title, active, children }) {
     ['/', 'home', 'Bosh', 'home'],
     ['/market', 'market', 'Bozor', 'market'],
     ['/deals', 'deals', 'Bitimlar', 'deals'],
+    ['/rewards', 'rewards', 'Bonus', 'gift'],
   ];
   if (admin) items.push(['/admin', 'admin', 'Admin', 'admin']);
 
