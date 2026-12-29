@@ -8,8 +8,8 @@ export default function TgInit() {
     try {
       tg.ready();
       tg.expand();
-      tg.setHeaderColor?.('#06101C');
-      tg.setBackgroundColor?.('#06101C');
+      tg.setHeaderColor?.('#F4F6F3');
+      tg.setBackgroundColor?.('#F4F6F3');
       tg.disableVerticalSwipes?.();
     } catch {}
   }, []);

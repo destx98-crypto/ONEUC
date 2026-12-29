@@ -1,5 +1,5 @@
 {
-  "name": "oneuc",
+  "name": "reja-budget",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -13,6 +13,3 @@
     "react-dom": "18.3.1"
   }
 }
-
-
-
