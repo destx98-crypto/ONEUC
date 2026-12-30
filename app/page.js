@@ -10,9 +10,22 @@ import {
   fmtSum,
   fmtShort,
   fmtDateUz,
+  fmtDateUzFull,
+  addMonths,
+  computeGoalProgress,
 } from '../lib/budget';
 
 const QUICK_AMOUNTS = [15000, 30000, 50000, 100000];
+const GOAL_PRESET_AMOUNTS = [1000000, 3000000, 5000000, 10000000];
+const GOAL_PRESET_MONTHS = [3, 6, 9, 12, 24];
+
+function goalBadge(status) {
+  if (status === 'completed') return { text: 'Bajarildi', cls: 'green' };
+  if (status === 'ahead') return { text: 'Oldinda', cls: 'green' };
+  if (status === 'behind') return { text: 'Orqada', cls: 'amber' };
+  if (status === 'overdue') return { text: "Muddat o'tdi", cls: 'red' };
+  return { text: 'Jadvalda', cls: 'green' };
+}
 
 function cleanNum(v) {
   const digits = String(v ?? '').replace(/[^\d]/g, '');
@@ -32,10 +45,26 @@ function txMeta(t) {
     return { emoji: '💳', title: t.note || "Kredit to'lovi", sub: "To'lov", amt: `-${fmtShort(t.amount)}`, cls: 'credit', pill: 'amber' };
   }
   if (t.tx_type === 'saving_add') {
-    return { emoji: '🏦', title: t.note || "Jamg'armaga", sub: "Tejash", amt: `-${fmtShort(t.amount)}`, cls: 'plus', pill: 'green' };
+    const gTitle = t.meta?.goal_title;
+    return {
+      emoji: gTitle ? '🎯' : '🏦',
+      title: t.note || (gTitle ? `${gTitle} uchun` : "Jamg'armaga"),
+      sub: gTitle ? `Maqsad: ${gTitle}` : 'Tejash',
+      amt: `-${fmtShort(t.amount)}`,
+      cls: 'plus',
+      pill: 'green',
+    };
   }
   if (t.tx_type === 'saving_withdraw') {
-    return { emoji: '↩️', title: t.note || "Jamg'armadan", sub: "Tejash", amt: `+${fmtShort(t.amount)}`, cls: 'plus', pill: 'green' };
+    const gTitle = t.meta?.goal_title;
+    return {
+      emoji: '↩️',
+      title: t.note || (gTitle ? `${gTitle} dan` : "Jamg'armadan"),
+      sub: gTitle ? `Maqsad: ${gTitle}` : 'Tejash',
+      amt: `+${fmtShort(t.amount)}`,
+      cls: 'plus',
+      pill: 'green',
+    };
   }
   const n = Number(t.amount) || 0;
   return { emoji: '⚖️', title: t.note || "Balans to'g'irlandi", sub: 'Tuzatish', amt: `${n >= 0 ? '+' : ''}${fmtShort(n)}`, cls: n >= 0 ? 'plus' : 'minus', pill: '' };
@@ -51,9 +80,10 @@ export default function Home() {
   const [toast, setToast] = useState(null);
 
   // Form states
-  const [incForm, setIncForm] = useState({ kind: 'oylik', amount: '', note: '', autoSave: true });
+  const [incForm, setIncForm] = useState({ kind: 'oylik', amount: '', note: '', autoSave: true, goal_id: '', useGoalShare: false });
   const [expForm, setExpForm] = useState({ amount: '', category: 'food', note: '' });
-  const [savForm, setSavForm] = useState({ direction: 'add', amount: '', note: '' });
+  const [savForm, setSavForm] = useState({ direction: 'add', amount: '', note: '', goal_id: '' });
+  const [goalForm, setGoalForm] = useState({ id: null, title: '', target_amount: '', mode: 'months', months: '6', deadline_date: '', saved: 0 });
   const [billForm, setBillForm] = useState({ id: null, title: 'Kredit', amount: '', due_day: '11', kind: 'credit', reserve_mode: 'cycle' });
   const [balInput, setBalInput] = useState('');
   const [onbForm, setOnbForm] = useState({ oylik_day: '10', avans_day: '25', credit_amount: '', credit_day: '11', reserve_mode: 'cycle', save_percent: '10', initial_balance: '' });
@@ -132,14 +162,23 @@ export default function Home() {
     );
   }
 
-  const { profile, budget: b, allBills, recentTx, todayTx } = data;
+  const { profile, budget: b, allBills, recentTx, todayTx, goalsReady } = data;
+  const goals = b.goals || [];
+  const activeGoals = goals.filter((g) => !g.isCompleted);
   const pctSpent = b.dailyLimit > 0 ? Math.min(100, Math.round((b.todayExpense / b.dailyLimit) * 100)) : (b.todayExpense > 0 ? 100 : 0);
   const isOver = b.todayLeft < 0;
   const nextLabel = b.cycle.nextKind === 'oylik' ? 'Oylik' : 'Avans';
   const goalPct = profile.savings_goal > 0 ? Math.min(100, Math.round((b.savingsBalance / profile.savings_goal) * 100)) : 0;
 
   const openIncome = (kind) => {
-    setIncForm({ kind: kind || (b.cycle.nextKind === 'oylik' ? 'avans' : 'oylik'), amount: '', note: '', autoSave: profile.save_percent > 0 });
+    setIncForm({
+      kind: kind || (b.cycle.nextKind === 'oylik' ? 'avans' : 'oylik'),
+      amount: '',
+      note: '',
+      autoSave: profile.save_percent > 0 || activeGoals.length > 0,
+      goal_id: activeGoals[0]?.id || '',
+      useGoalShare: false,
+    });
     setModal('income');
   };
   const openExpense = () => {
@@ -154,18 +193,62 @@ export default function Home() {
     setBillForm({ id: bill.id, title: bill.title, amount: String(bill.amount), due_day: String(bill.due_day), kind: bill.kind, reserve_mode: bill.reserve_mode });
     setModal('bill');
   };
-  const openSaving = (direction) => {
-    setSavForm({ direction, amount: '', note: '' });
+  const openSaving = (direction, goalId = '') => {
+    setSavForm({ direction, amount: '', note: '', goal_id: goalId || '' });
     setModal('saving');
+  };
+  const openNewGoal = () => {
+    setGoalForm({
+      id: null,
+      title: '',
+      target_amount: '',
+      mode: 'months',
+      months: '6',
+      deadline_date: addMonths(b.today, 6),
+      saved: 0,
+    });
+    setModal('goal');
+  };
+  const openEditGoal = (g) => {
+    setGoalForm({
+      id: g.id,
+      title: g.title,
+      target_amount: String(g.target_amount),
+      mode: 'date',
+      months: String(Math.max(1, Math.round(g.monthsLeft || 6))),
+      deadline_date: g.deadline_date,
+      saved: g.saved || 0,
+    });
+    setModal('goal');
   };
 
   // Kirim modali uchun jonli hisob
   const incAmt = cleanNum(incForm.amount);
-  const previewSave = incForm.autoSave && (incForm.kind === 'oylik' || incForm.kind === 'avans') && profile.save_percent > 0
-    ? Math.round((incAmt * profile.save_percent) / 100)
+  const selectedIncGoal = incForm.goal_id ? activeGoals.find((g) => g.id === incForm.goal_id) || null : null;
+  const isPaydayKind = incForm.kind === 'oylik' || incForm.kind === 'avans';
+  const goalShareAmt = selectedIncGoal && incForm.useGoalShare ? Math.min(incAmt, selectedIncGoal.requiredPerCycle) : 0;
+  const previewSave = incForm.autoSave && isPaydayKind
+    ? (selectedIncGoal && incForm.useGoalShare
+        ? goalShareAmt
+        : (profile.save_percent > 0 ? Math.round((incAmt * profile.save_percent) / 100) : 0))
     : 0;
   const previewSpendable = Math.max(0, b.currentSpendable + incAmt - previewSave);
   const previewDaily = Math.max(0, Math.floor((previewSpendable + b.todayExpense) / b.cycle.daysLeft));
+
+  // Maqsad modali uchun jonli hisob
+  const gfTarget = cleanNum(goalForm.target_amount);
+  const gfMonths = Math.max(1, Math.min(120, Math.round(Number(goalForm.months) || 6)));
+  const gfDeadline = goalForm.mode === 'date' && goalForm.deadline_date
+    ? goalForm.deadline_date
+    : addMonths(b.today, gfMonths);
+  const goalPreview = gfTarget > 0
+    ? computeGoalProgress(
+        { target_amount: gfTarget, start_date: b.today, deadline_date: gfDeadline },
+        goalForm.id ? goalForm.saved : 0,
+        b.today,
+        profile
+      )
+    : null;
 
   const submitOnboarding = async (skip = false) => {
     const payload = skip
@@ -341,10 +424,38 @@ export default function Home() {
                   <b className="num good">{fmtSum(Math.max(0, b.currentSpendable))}</b>
                 </div>
                 <div className="metric">
-                  <span>Jamg'arma{profile.savings_goal > 0 ? ` (${goalPct}%)` : ''}</span>
+                  <span>Jamg'arma{profile.savings_goal > 0 && goals.length === 0 ? ` (${goalPct}%)` : ''}</span>
                   <b className="num good">{fmtSum(b.savingsBalance)}</b>
                 </div>
               </div>
+
+              {activeGoals.length > 0 && (() => {
+                const top = activeGoals[0];
+                const badge = goalBadge(top.paceStatus);
+                return (
+                  <div className="card" style={{ padding: '14px 16px' }}>
+                    <div className="row" style={{ marginBottom: 8 }}>
+                      <div className="row-l">
+                        <div className="ico-pill green"><Ic n="target" size={18} /></div>
+                        <div style={{ minWidth: 0 }}>
+                          <div className="tx-title">{top.title}</div>
+                          <div className="tx-meta num">
+                            {fmtShort(top.saved)} / {fmtSum(top.target_amount)} · {top.isOverdue ? "muddat o'tgan" : `${top.daysLeft} kun qoldi`}
+                          </div>
+                        </div>
+                      </div>
+                      <button className="btn sm" onClick={() => openSaving('add', top.id)}>+ Qo'shish</button>
+                    </div>
+                    <div className="bar-track light" style={{ marginBottom: 6 }}>
+                      <div className={`bar-fill ${badge.cls === 'amber' ? 'amber' : badge.cls === 'red' ? 'red' : 'green'}`} style={{ width: `${Math.max(3, top.pct)}%` }} />
+                    </div>
+                    <div className="row" style={{ fontSize: 12 }}>
+                      <span className="faint num">Oyiga: <b>{fmtSum(top.requiredMonthly)}</b> · Kuniga: <b>{fmtSum(top.requiredDaily)}</b></span>
+                      <span className={`badge ${badge.cls}`}>{top.pct}%</span>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {b.upcomingCredit && !b.urgentBills.some((u) => u.id === b.upcomingCredit.id) && (
                 <div className="card" style={{ padding: '12px 16px' }}>
@@ -410,13 +521,16 @@ export default function Home() {
                   <div className="row-l">
                     <div className="ico-pill green"><Ic n="piggy" size={20} /></div>
                     <div>
-                      <div className="faint" style={{ fontWeight: 700, textTransform: 'uppercase' }}>Jamg'arma</div>
+                      <div className="faint" style={{ fontWeight: 700, textTransform: 'uppercase' }}>Jami jamg'arma</div>
                       <div className="num" style={{ fontSize: 22, fontWeight: 800 }}>{fmtSum(b.savingsBalance)}</div>
+                      {goals.length > 0 && b.unallocatedSavings > 0 && (
+                        <div className="faint num">Umumiy (bo'sh): {fmtSum(b.unallocatedSavings)}</div>
+                      )}
                     </div>
                   </div>
                   <span className="badge green">{profile.save_percent}% avto</span>
                 </div>
-                {profile.savings_goal > 0 && (
+                {profile.savings_goal > 0 && goals.length === 0 && (
                   <div style={{ marginBottom: 12 }}>
                     <div className="row" style={{ fontSize: 12, marginBottom: 5 }}>
                       <span className="sub">{profile.savings_goal_name || 'Maqsad'}</span>
@@ -432,6 +546,98 @@ export default function Home() {
                   <button className="btn soft sm" style={{ width: '100%', minHeight: 42 }} onClick={() => openSaving('withdraw')}>Olish</button>
                 </div>
               </div>
+
+              <div className="sec-title">
+                <h2>Maqsadli jamg'arma</h2>
+                <button className="btn sm" disabled={goalsReady === false} onClick={openNewGoal}>+ Maqsad</button>
+              </div>
+
+              {goalsReady === false && (
+                <div className="goal-notice">
+                  Maqsadlar ishlashi uchun Supabase SQL Editor'da <b>budget_goals</b> jadvalini yarating (<b>supabase/schema.sql</b>).
+                </div>
+              )}
+
+              {goals.length === 0 ? (
+                <div className="card" style={{ textAlign: 'center', padding: 20 }}>
+                  <div style={{ fontSize: 28, marginBottom: 6 }}>🎯</div>
+                  <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>Maqsadli pul yig'ish</div>
+                  <div className="sub" style={{ marginBottom: 14 }}>
+                    Masalan: <b>6 oyda 3 000 000 so'm</b> — ilova oyiga <b>500 000</b>, kuniga <b>~16 500 so'm</b>dan ajratishni hisoblab beradi.
+                  </div>
+                  <button className="btn" disabled={goalsReady === false} onClick={openNewGoal}>+ Maqsad qo'shish</button>
+                </div>
+              ) : (
+                goals.map((g) => {
+                  const badge = goalBadge(g.paceStatus);
+                  return (
+                    <div className="card" key={g.id}>
+                      <div className="row" style={{ marginBottom: 8 }}>
+                        <div className="row-l">
+                          <div className={`ico-pill ${g.isCompleted ? 'green' : g.paceStatus === 'overdue' ? 'red' : g.paceStatus === 'behind' ? 'amber' : 'green'}`}>
+                            <Ic n="target" size={18} />
+                          </div>
+                          <div style={{ minWidth: 0 }}>
+                            <div className="tx-title" style={{ fontSize: 15 }}>{g.title}</div>
+                            <div className="tx-meta num">
+                              {g.isCompleted
+                                ? 'Maqsad bajarildi!'
+                                : g.isOverdue
+                                  ? `Muddat o'tgan · ${fmtDateUzFull(g.deadline_date, b.today)}`
+                                  : `${fmtDateUzFull(g.deadline_date, b.today)} gacha · ${g.daysLeft} kun`}
+                            </div>
+                          </div>
+                        </div>
+                        <span className={`badge ${badge.cls}`}>{badge.text}</span>
+                      </div>
+
+                      <div className="row" style={{ fontSize: 13, marginBottom: 6 }}>
+                        <span className="num"><b>{fmtSum(g.saved)}</b> <span className="faint">/ {fmtShort(g.target_amount)}</span></span>
+                        <span className="num" style={{ fontWeight: 800, color: 'var(--accent)' }}>{g.pct}%</span>
+                      </div>
+                      <div className="bar-track light">
+                        <div className={`bar-fill ${badge.cls === 'amber' ? 'amber' : badge.cls === 'red' ? 'red' : 'green'}`} style={{ width: `${Math.max(g.saved > 0 ? 3 : 0, g.pct)}%` }} />
+                      </div>
+
+                      {!g.isCompleted && (
+                        <div className="goal-stats num">
+                          <div className="goal-stat">
+                            <span>Oyiga</span>
+                            <b>{fmtShort(g.requiredMonthly)}</b>
+                          </div>
+                          <div className="goal-stat">
+                            <span>Davrga</span>
+                            <b>{fmtShort(g.requiredPerCycle)}</b>
+                          </div>
+                          <div className="goal-stat">
+                            <span>Kuniga</span>
+                            <b>{fmtShort(g.requiredDaily)}</b>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="goal-actions" style={{ marginTop: g.isCompleted ? 12 : 0 }}>
+                        {!g.isCompleted && (
+                          <button className="btn sm" style={{ flex: 1 }} onClick={() => openSaving('add', g.id)}>
+                            + Qo'shish
+                          </button>
+                        )}
+                        {g.saved > 0 && (
+                          <button className="btn soft sm" style={g.isCompleted ? { flex: 1 } : undefined} onClick={() => openSaving('withdraw', g.id)}>
+                            Olish
+                          </button>
+                        )}
+                        <button className="btn soft sm" aria-label="Tahrirlash" onClick={() => openEditGoal(g)}>
+                          <Ic n="edit" size={15} />
+                        </button>
+                        <button className="btn danger sm" aria-label="O'chirish" onClick={() => mutate('/api/goals', 'DELETE', { id: g.id }, "Maqsad o'chirildi")}>
+                          <Ic n="trash" size={15} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
 
               <div className="sec-title">
                 <h2>Kredit va majburiy to'lovlar</h2>
@@ -671,6 +877,7 @@ export default function Home() {
                   • <b>35k taksi</b> / <b>1.5m telefon</b> — qisqartma bilan<br />
                   • <b>/kirim</b> — oylik yoki avans kiritish<br />
                   • <b>/kredit</b> — 11-kun kreditini boshqarish<br />
+                  • <b>/maqsad Telefon 3 mln 6 oy</b> — maqsad qo'shish<br />
                   • <b>/holat</b> — bugungi limit va qoldiq<br />
                   • <b>/bekor</b> — oxirgi amalni bekor qilish
                 </div>
@@ -721,17 +928,63 @@ export default function Home() {
               <label>Izoh (ixtiyoriy)</label>
               <input className="input" placeholder="Masalan: Dekabr avansi" value={incForm.note} onChange={(e) => setIncForm({ ...incForm, note: e.target.value })} />
             </div>
-            {profile.save_percent > 0 && (incForm.kind === 'oylik' || incForm.kind === 'avans') && (
-              <div className="row" style={{ marginBottom: 12 }}>
-                <span className="sub">Avto-jamg'arma ({profile.save_percent}%) ajratilsin</span>
+            {(profile.save_percent > 0 || activeGoals.length > 0) && isPaydayKind && (
+              <div className="row" style={{ marginBottom: 10 }}>
+                <span className="sub">
+                  {incForm.useGoalShare && selectedIncGoal
+                    ? `"${selectedIncGoal.title}" ulushi ajratilsin`
+                    : `Avto-jamg'arma (${profile.save_percent}%) ajratilsin`}
+                </span>
                 <button type="button" className={`toggle ${incForm.autoSave ? 'on' : ''}`} onClick={() => setIncForm({ ...incForm, autoSave: !incForm.autoSave })}>
                   <i />
                 </button>
               </div>
             )}
+            {incForm.autoSave && isPaydayKind && activeGoals.length > 0 && (
+              <div className="field">
+                <label>Qayerga yo'naltirilsin</label>
+                <select
+                  value={incForm.goal_id}
+                  onChange={(e) => {
+                    const gid = e.target.value;
+                    setIncForm({ ...incForm, goal_id: gid, useGoalShare: gid ? incForm.useGoalShare : false });
+                  }}
+                >
+                  <option value="">Umumiy jamg'arma</option>
+                  {activeGoals.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.title} (davr ulushi: {fmtSum(g.requiredPerCycle)})
+                    </option>
+                  ))}
+                </select>
+                {selectedIncGoal && (
+                  <div className="chips" style={{ marginTop: 8, marginBottom: 0 }}>
+                    <button
+                      type="button"
+                      className={`chip ${!incForm.useGoalShare ? 'on' : ''}`}
+                      onClick={() => setIncForm({ ...incForm, useGoalShare: false })}
+                    >
+                      {profile.save_percent}% ({fmtShort(Math.round((incAmt * profile.save_percent) / 100))})
+                    </button>
+                    <button
+                      type="button"
+                      className={`chip ${incForm.useGoalShare ? 'on' : ''}`}
+                      onClick={() => setIncForm({ ...incForm, useGoalShare: true })}
+                    >
+                      Davr ulushi ({fmtShort(selectedIncGoal.requiredPerCycle)})
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             {incAmt > 0 && (
               <div className="preview-box num">
-                {previewSave > 0 && <div><span>Jamg'armaga</span><b>-{fmtSum(previewSave)}</b></div>}
+                {previewSave > 0 && (
+                  <div>
+                    <span>{selectedIncGoal ? `Maqsad (${selectedIncGoal.title})` : "Jamg'armaga"}</span>
+                    <b>-{fmtSum(previewSave)}</b>
+                  </div>
+                )}
                 <div><span>Kredit/to'lov band</span><b>{fmtSum(b.reservedTotal)}</b></div>
                 <div><span>Yangi kunlik limit ({b.cycle.daysLeft} kun)</span><b>{fmtSum(previewDaily)}</b></div>
               </div>
@@ -746,6 +999,10 @@ export default function Home() {
                   amount: incAmt,
                   note: incForm.note,
                   auto_save: incForm.autoSave,
+                  goal_id: incForm.autoSave && isPaydayKind && incForm.goal_id ? incForm.goal_id : null,
+                  auto_save_amount: incForm.autoSave && isPaydayKind && selectedIncGoal && incForm.useGoalShare
+                    ? selectedIncGoal.requiredPerCycle
+                    : null,
                 }, 'Kirim saqlandi!');
                 if (ok) setModal(null);
               }}
@@ -872,34 +1129,203 @@ export default function Home() {
       )}
 
       {/* Modal: Jamg'arma */}
-      {modal === 'saving' && (
+      {modal === 'saving' && (() => {
+        const selGoal = savForm.goal_id ? goals.find((g) => g.id === savForm.goal_id) || null : null;
+        const quickShares = selGoal && savForm.direction === 'add' && !selGoal.isCompleted
+          ? [
+              { label: 'Kunlik', amt: selGoal.requiredDaily },
+              { label: 'Davr', amt: selGoal.requiredPerCycle },
+              { label: 'Oylik', amt: selGoal.requiredMonthly },
+            ].filter((x, i, arr) => x.amt > 0 && arr.findIndex((y) => y.amt === x.amt) === i)
+          : [];
+        return (
+          <div className="modal" onClick={() => setModal(null)}>
+            <div className="sheet" onClick={(e) => e.stopPropagation()}>
+              <div className="sheet-handle" />
+              <div className="sheet-head">
+                <h3>{savForm.direction === 'add' ? "Jamg'armaga qo'shish" : "Jamg'armadan olish"}</h3>
+                <button className="icon-btn" onClick={() => setModal(null)}>✕</button>
+              </div>
+              {goals.length > 0 && (
+                <div className="field">
+                  <label>Maqsad</label>
+                  <select
+                    value={savForm.goal_id}
+                    onChange={(e) => setSavForm({ ...savForm, goal_id: e.target.value })}
+                  >
+                    <option value="">Umumiy jamg'arma ({fmtSum(b.unallocatedSavings)})</option>
+                    {goals
+                      .filter((g) => savForm.direction === 'add' ? true : g.saved > 0)
+                      .map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.title} ({fmtShort(g.saved)} / {fmtShort(g.target_amount)})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
+              <div className="field">
+                <label>Summa (so'm)</label>
+                <input className="input big num" inputMode="numeric" autoFocus placeholder="0" value={savForm.amount} onChange={(e) => setSavForm({ ...savForm, amount: e.target.value })} />
+              </div>
+              {quickShares.length > 0 && (
+                <div className="chips">
+                  {quickShares.map((q) => (
+                    <button
+                      key={q.label}
+                      type="button"
+                      className="chip num"
+                      onClick={() => setSavForm({ ...savForm, amount: String(q.amt) })}
+                    >
+                      {q.label}: {fmtShort(q.amt)}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="field">
+                <input className="input" placeholder="Izoh (ixtiyoriy)" value={savForm.note} onChange={(e) => setSavForm({ ...savForm, note: e.target.value })} />
+              </div>
+              <button
+                className="btn"
+                disabled={busy || cleanNum(savForm.amount) <= 0}
+                onClick={async () => {
+                  const ok = await mutate('/api/transactions', 'POST', {
+                    tx_type: savForm.direction === 'withdraw' ? 'saving_withdraw' : 'saving_add',
+                    amount: cleanNum(savForm.amount),
+                    note: savForm.note,
+                    goal_id: savForm.goal_id || null,
+                  }, 'Bajarildi!');
+                  if (ok) setModal(null);
+                }}
+              >
+                Tasdiqlash
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Modal: Maqsad qo'shish / tahrirlash */}
+      {modal === 'goal' && (
         <div className="modal" onClick={() => setModal(null)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
             <div className="sheet-handle" />
             <div className="sheet-head">
-              <h3>{savForm.direction === 'add' ? "Jamg'armaga qo'shish" : "Jamg'armadan olish"}</h3>
+              <h3>{goalForm.id ? 'Maqsadni tahrirlash' : 'Yangi maqsad'}</h3>
               <button className="icon-btn" onClick={() => setModal(null)}>✕</button>
             </div>
             <div className="field">
-              <label>Summa (so'm)</label>
-              <input className="input big num" inputMode="numeric" autoFocus placeholder="0" value={savForm.amount} onChange={(e) => setSavForm({ ...savForm, amount: e.target.value })} />
+              <label>Maqsad nomi</label>
+              <input
+                className="input"
+                autoFocus={!goalForm.id}
+                placeholder="Masalan: Telefon, Noutbuk, Sayohat"
+                value={goalForm.title}
+                onChange={(e) => setGoalForm({ ...goalForm, title: e.target.value })}
+              />
             </div>
             <div className="field">
-              <input className="input" placeholder="Izoh (ixtiyoriy)" value={savForm.note} onChange={(e) => setSavForm({ ...savForm, note: e.target.value })} />
+              <label>Kerakli summa (so'm)</label>
+              <input
+                className="input big num"
+                inputMode="numeric"
+                placeholder="3 000 000"
+                value={goalForm.target_amount}
+                onChange={(e) => setGoalForm({ ...goalForm, target_amount: e.target.value })}
+              />
             </div>
+            <div className="chips">
+              {GOAL_PRESET_AMOUNTS.map((a) => (
+                <button
+                  key={a}
+                  type="button"
+                  className={`chip num ${cleanNum(goalForm.target_amount) === a ? 'on' : ''}`}
+                  onClick={() => setGoalForm({ ...goalForm, target_amount: String(a) })}
+                >
+                  {a / 1000000} mln
+                </button>
+              ))}
+            </div>
+            <div className="seg two">
+              <button
+                type="button"
+                className={goalForm.mode === 'months' ? 'on' : ''}
+                onClick={() => setGoalForm({ ...goalForm, mode: 'months' })}
+              >
+                Muddat (oy)
+              </button>
+              <button
+                type="button"
+                className={goalForm.mode === 'date' ? 'on' : ''}
+                onClick={() => setGoalForm({ ...goalForm, mode: 'date', deadline_date: goalForm.deadline_date || addMonths(b.today, gfMonths) })}
+              >
+                Aniq sana
+              </button>
+            </div>
+            {goalForm.mode === 'months' ? (
+              <>
+                <div className="chips">
+                  {GOAL_PRESET_MONTHS.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={`chip num ${Number(goalForm.months) === m ? 'on' : ''}`}
+                      onClick={() => setGoalForm({ ...goalForm, months: String(m) })}
+                    >
+                      {m} oy
+                    </button>
+                  ))}
+                </div>
+                <div className="field">
+                  <label>Necha oy ichida yig'asiz? (1–120)</label>
+                  <input
+                    className="input num"
+                    inputMode="numeric"
+                    value={goalForm.months}
+                    onChange={(e) => setGoalForm({ ...goalForm, months: e.target.value })}
+                  />
+                </div>
+              </>
+            ) : (
+              <div className="field">
+                <label>Tugash sanasi</label>
+                <input
+                  type="date"
+                  className="input num"
+                  min={b.today}
+                  value={goalForm.deadline_date}
+                  onChange={(e) => setGoalForm({ ...goalForm, deadline_date: e.target.value })}
+                />
+              </div>
+            )}
+
+            {goalPreview && !goalPreview.isCompleted && (
+              <div className="preview-box num">
+                <div><span>Tugash sanasi</span><b>{fmtDateUzFull(goalPreview.deadline_date, b.today)}</b></div>
+                <div><span>Oyiga yig'ish</span><b>{fmtSum(goalPreview.requiredMonthly)}</b></div>
+                <div><span>Har oylik/avansdan</span><b>{fmtSum(goalPreview.requiredPerCycle)}</b></div>
+                <div><span>Kuniga</span><b>{fmtSum(goalPreview.requiredDaily)}</b></div>
+              </div>
+            )}
+
             <button
               className="btn"
-              disabled={busy || cleanNum(savForm.amount) <= 0}
+              disabled={busy || !goalForm.title.trim() || gfTarget <= 0 || (goalForm.mode === 'date' && !goalForm.deadline_date)}
               onClick={async () => {
-                const ok = await mutate('/api/transactions', 'POST', {
-                  tx_type: savForm.direction === 'withdraw' ? 'saving_withdraw' : 'saving_add',
-                  amount: cleanNum(savForm.amount),
-                  note: savForm.note,
-                }, 'Bajarildi!');
+                const payload = {
+                  title: goalForm.title.trim(),
+                  target_amount: gfTarget,
+                  ...(goalForm.mode === 'date'
+                    ? { deadline_date: goalForm.deadline_date }
+                    : { months: gfMonths }),
+                };
+                const ok = goalForm.id
+                  ? await mutate('/api/goals', 'PATCH', { id: goalForm.id, ...payload }, 'Maqsad yangilandi!')
+                  : await mutate('/api/goals', 'POST', payload, "Maqsad qo'shildi!");
                 if (ok) setModal(null);
               }}
             >
-              Tasdiqlash
+              {goalForm.id ? 'Yangilash' : 'Maqsadni boshlash'}
             </button>
           </div>
         </div>

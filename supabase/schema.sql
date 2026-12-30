@@ -58,10 +58,25 @@ create table if not exists budget_tx (
 create index if not exists idx_budget_tx_profile_created on budget_tx(profile_id, created_at desc);
 create index if not exists idx_budget_tx_profile_date on budget_tx(profile_id, tx_date);
 
+-- 4. Maqsadli jamg'arma (masalan: 6 oyda 3 000 000 so'm)
+create table if not exists budget_goals (
+  id uuid primary key default gen_random_uuid(),
+  profile_id uuid not null references budget_profiles(id) on delete cascade,
+  title text not null check (char_length(title) between 1 and 60),
+  target_amount bigint not null check (target_amount > 0),
+  start_date text not null,
+  deadline_date text not null,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_budget_goals_profile on budget_goals(profile_id);
+
 -- Xavfsizlik: RLS yoqiladi (server SUPABASE_SERVICE_KEY orqali ishlaydi)
 alter table budget_profiles enable row level security;
 alter table budget_bills enable row level security;
 alter table budget_tx enable row level security;
+alter table budget_goals enable row level security;
 
 -- IXTIYORIY: eski ONEUC jadvallarini tozalash (kerak bo'lmasa kommentni olib tashlab run qiling):
 -- drop table if exists disputes, messages, escrow_deals, listings, blacklist, case_openings, token_ledger, orders, uc_packages, banners, news, audit_log, users cascade;

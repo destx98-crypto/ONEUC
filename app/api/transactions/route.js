@@ -24,6 +24,8 @@ export async function POST(req) {
         kind: b.category || 'oylik',
         note: b.note || '',
         autoSave: b.auto_save !== false,
+        goalId: b.goal_id || null,
+        autoSaveAmount: b.auto_save_amount ?? null,
       });
     } else if (b.tx_type === 'expense') {
       created = await recordExpense(profile, {
@@ -36,6 +38,7 @@ export async function POST(req) {
         amount: b.amount,
         direction: b.tx_type === 'saving_withdraw' ? 'withdraw' : 'add',
         note: b.note || '',
+        goalId: b.goal_id || null,
       });
     } else if (b.tx_type === 'adjust') {
       created = await adjustBalance(profile, b.target_balance);

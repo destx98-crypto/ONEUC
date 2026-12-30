@@ -8,8 +8,11 @@ import {
   RESERVE_MODES,
   fmtSum,
   fmtDateUz,
+  fmtDateUzFull,
   parseAmountToken,
   parseQuickEntry,
+  parseGoalCommand,
+  goalProgressBar,
   formatDailySummary,
   escapeHtml,
 } from '../../../lib/budget';
@@ -23,6 +26,7 @@ import {
   moveSaving,
   adjustBalance,
   upsertPrimaryCredit,
+  createGoal,
   payBill,
   deleteTx,
   undoLastTx,
@@ -76,6 +80,7 @@ function helpText(p) {
     '• Xarajat: <code>45000 tushlik</code>, <code>35k taksi</code>, <code>120 000 bozor</code>',
     '• Kirim: <b>💰 Pul tushdi</b> yoki /kirim',
     '• Kredit (11-kun): <b>💳 Kredit</b> yoki /kredit',
+    '• Maqsadli jamg\'arma: /maqsad (masalan: <code>/maqsad Telefon 3 mln 6 oy</code>)',
     '• Bugungi limit: <b>📊 Bugungi holat</b> yoki /holat',
     "• Majburiy to'lov qo'shish: /majburiy",
     "• Balansni to'g'irlash: /balans",
@@ -132,38 +137,98 @@ async function showBills(chatId, profile) {
   await sendMessage(chatId, lines.join('\n').trim(), { reply_markup: { inline_keyboard: kb } });
 }
 
+function goalStatusEmoji(status) {
+  if (status === 'completed') return '✅';
+  if (status === 'ahead') return '🟢';
+  if (status === 'behind') return '🟠';
+  if (status === 'overdue') return '🔴';
+  return '🎯';
+}
+
+function goalQuickRow(g) {
+  const seen = new Set();
+  const btns = [];
+  const items = [
+    ['Kunlik', g.requiredDaily],
+    ['Davr', g.requiredPerCycle],
+    ['Oylik', g.requiredMonthly],
+  ];
+  for (const [label, amt] of items) {
+    if (!amt || amt <= 0 || seen.has(amt)) continue;
+    seen.add(amt);
+    const short = amt >= 1_000_000
+      ? `${+(amt / 1_000_000).toFixed(1)}m`
+      : amt >= 1000
+        ? `${Math.round(amt / 1000)}k`
+        : String(amt);
+    btns.push({ text: `+${short} (${label})`, callback_data: `goal_qadd:${g.id}:${amt}` });
+  }
+  return btns;
+}
+
+function formatGoalBlock(g, todayYmd) {
+  const em = goalStatusEmoji(g.paceStatus);
+  const head = `${em} <b>${escapeHtml(g.title)}</b> — ${fmtSum(g.saved)} / ${fmtSum(g.target_amount)} (<b>${g.pct}%</b>)`;
+  const bar = goalProgressBar(g.pct);
+  if (g.isCompleted) {
+    return `${head}\n${bar}\n   ✅ Tabriklaymiz, maqsad bajarildi!`;
+  }
+  const leftLabel = g.isOverdue
+    ? `Muddat o'tgan (${fmtDateUzFull(g.deadline_date, todayYmd)})`
+    : `${g.daysLeft} kun qoldi (${fmtDateUzFull(g.deadline_date, todayYmd)})`;
+  return (
+    `${head}\n` +
+    `${bar}\n` +
+    `   ⏳ ${leftLabel}\n` +
+    `   📅 Oyiga: <b>${fmtSum(g.requiredMonthly)}</b> · Davrga: <b>${fmtSum(g.requiredPerCycle)}</b> · Kuniga: <b>${fmtSum(g.requiredDaily)}</b>`
+  );
+}
+
 async function showSavings(chatId, profile) {
   const snap = await getSnapshot(profile);
   const bal = snap.budget.savingsBalance;
-  const goal = Number(profile.savings_goal) || 0;
-  const pct = goal > 0 ? Math.min(100, Math.round((bal / goal) * 100)) : 0;
+  const goals = snap.budget.goals || [];
+  const legacyGoal = Number(profile.savings_goal) || 0;
+  const legacyPct = legacyGoal > 0 ? Math.min(100, Math.round((bal / legacyGoal) * 100)) : 0;
 
   const lines = [
-    "🏦 <b>Jamg'arma (Tejash)</b>",
+    "🏦 <b>Jamg'arma va maqsadlar</b>",
     '',
-    `💰 Yig'ilgan summa: <b>${fmtSum(bal)}</b>`,
+    `💰 Jami jamg'arma: <b>${fmtSum(bal)}</b>`,
     `⚙️ Avto-jamg'arma: har oylik/avansdan <b>${profile.save_percent}%</b>`,
   ];
-  if (goal > 0) {
-    const filled = Math.min(10, Math.round((pct / 100) * 10));
-    lines.push(
-      `🎯 Maqsad${profile.savings_goal_name ? ` (${escapeHtml(profile.savings_goal_name)})` : ''}: <b>${fmtSum(goal)}</b> (${pct}%)`,
-      '🟩'.repeat(filled) + '⬜'.repeat(10 - filled)
-    );
-  }
-  lines.push('', `<i>Bu davrda jamg'arildi: ${fmtSum(snap.budget.cycleSaved)}</i>`);
 
-  await sendMessage(chatId, lines.join('\n'), {
-    reply_markup: {
-      inline_keyboard: [
-        [
-          { text: "➕ Jamg'armaga qo'shish", callback_data: 'sav_add' },
-          { text: '↩️ Olish', callback_data: 'sav_withdraw' },
-        ],
-        [{ text: `📊 Foizni o'zgartirish (${profile.save_percent}%)`, callback_data: 'sav_pct' }],
-      ],
-    },
-  });
+  if (goals.length > 0) {
+    if (snap.budget.unallocatedSavings > 0) {
+      lines.push(`📦 Maqsadga biriktirilmagan: <b>${fmtSum(snap.budget.unallocatedSavings)}</b>`);
+    }
+    lines.push('');
+    for (const g of goals) {
+      lines.push(formatGoalBlock(g, snap.budget.today));
+      lines.push('');
+    }
+  } else if (legacyGoal > 0) {
+    lines.push(
+      `🎯 Maqsad${profile.savings_goal_name ? ` (${escapeHtml(profile.savings_goal_name)})` : ''}: <b>${fmtSum(legacyGoal)}</b> (${legacyPct}%)`,
+      goalProgressBar(legacyPct)
+    );
+  } else {
+    lines.push('', "<i>Masalan: \"6 oyda 3 mln\" maqsadini qo'shsangiz, oyiga va kuniga qanchadan yig'ish kerakligini hisoblab beramiz.</i>");
+  }
+  lines.push(`<i>Bu davrda jamg'arildi: ${fmtSum(snap.budget.cycleSaved)}</i>`);
+
+  const kb = [];
+  for (const g of goals.filter((x) => !x.isCompleted).slice(0, 3)) {
+    kb.push([{ text: `➕ ${g.title}ga qo'shish`, callback_data: `goal_add:${g.id}` }]);
+  }
+  kb.push([{ text: '🎯 + Yangi maqsad', callback_data: 'goal_new' }]);
+  kb.push([
+    { text: "➕ Umumiy jamg'arma", callback_data: 'sav_add' },
+    { text: '↩️ Olish', callback_data: 'sav_withdraw' },
+  ]);
+  kb.push([{ text: `📊 Avto-foiz (${profile.save_percent}%)`, callback_data: 'sav_pct' }]);
+
+  await sendMessage(chatId, lines.join('\n'), { reply_markup: { inline_keyboard: kb } });
 }
 
 async function showSettings(chatId, profile) {
@@ -390,6 +455,72 @@ async function handleCallback(cq) {
     return;
   }
 
+  if (data === 'goal_new') {
+    await setBotState(profile.id, { step: 'await_goal' });
+    await answerCallbackQuery(cq.id);
+    await sendMessage(
+      chatId,
+      "🎯 <b>Yangi maqsad qo'shish</b>\n\n" +
+      "Format: <code>Nomi summa muddat</code>\n" +
+      "<i>Masalan:</i>\n" +
+      "• <code>Telefon 3 mln 6 oy</code>\n" +
+      "• <code>Sayohat 5 mln 12 oy</code>\n" +
+      "• <code>6 oyda 3 mln</code>",
+      { reply_markup: cancelMarkup() }
+    );
+    return;
+  }
+
+  if (data.startsWith('goal_add:')) {
+    const goalId = data.slice('goal_add:'.length);
+    const snap = await getSnapshot(profile);
+    const goal = (snap.budget.goals || []).find((g) => g.id === goalId);
+    if (!goal) {
+      await answerCallbackQuery(cq.id, 'Maqsad topilmadi', true);
+      return;
+    }
+    await setBotState(profile.id, { step: 'await_saving_add', goal_id: goal.id });
+    await answerCallbackQuery(cq.id);
+    const qRow = goalQuickRow(goal);
+    const kb = [];
+    if (qRow.length > 0) kb.push(qRow);
+    kb.push([{ text: '❌ Bekor qilish', callback_data: 'cancel_flow' }]);
+    await sendMessage(
+      chatId,
+      `🎯 <b>${escapeHtml(goal.title)}</b>\n` +
+      `Yig'ilgan: <b>${fmtSum(goal.saved)}</b> / ${fmtSum(goal.target_amount)} (${goal.pct}%)\n\n` +
+      `Tez qo'shish uchun tugmani bosing yoki boshqa summani yuboring:`,
+      { reply_markup: { inline_keyboard: kb } }
+    );
+    return;
+  }
+
+  if (data.startsWith('goal_qadd:')) {
+    const [, goalId, amtStr] = data.split(':');
+    const amount = Number(amtStr);
+    if (!goalId || !Number.isFinite(amount) || amount <= 0) {
+      await answerCallbackQuery(cq.id, 'Xato');
+      return;
+    }
+    await setBotState(profile.id, null);
+    try {
+      const tx = await moveSaving(profile, { amount, direction: 'add', goalId });
+      const snap = await getSnapshot(profile);
+      const goal = (snap.budget.goals || []).find((g) => g.id === goalId);
+      await answerCallbackQuery(cq.id, 'Saqlandi!');
+      await editMessageText(
+        chatId,
+        msgId,
+        (goal ? `✅ <b>${escapeHtml(goal.title)}</b>ga +${fmtSum(amount)} qo'shildi!\n\n${formatGoalBlock(goal, snap.budget.today)}\n\n` : `✅ +${fmtSum(amount)} qo'shildi!\n`) +
+        `🎯 Bugungi limit: <b>${fmtSum(snap.budget.dailyLimit)}</b>`,
+        { reply_markup: { inline_keyboard: [[{ text: '↩️ Bekor qilish', callback_data: `undo_tx:${tx.id}` }]] } }
+      );
+    } catch (e) {
+      await answerCallbackQuery(cq.id, e?.message || 'Xato', true);
+    }
+    return;
+  }
+
   if (data === 'sav_add' || data === 'sav_withdraw') {
     await setBotState(profile.id, { step: data === 'sav_add' ? 'await_saving_add' : 'await_saving_withdraw' });
     await answerCallbackQuery(cq.id);
@@ -543,8 +674,8 @@ async function handleMessage(msg) {
   // Buyruqlar yoki asosiy menyu tugmalari (har qanday bot_state'ni tozalaydi)
   const menuMatch =
     cmd === '/start' || cmd === '/holat' || cmd === '/bugun' || cmd === '/kirim' ||
-    cmd === '/chiqim' || cmd === '/kredit' || cmd === '/jamgarma' || cmd === '/majburiy' ||
-    cmd === '/balans' || cmd === '/tarix' || cmd === '/sozlamalar' || cmd === '/yordam' ||
+    cmd === '/chiqim' || cmd === '/kredit' || cmd === '/jamgarma' || cmd === '/maqsad' || cmd === '/maqsadlar' ||
+    cmd === '/majburiy' || cmd === '/balans' || cmd === '/tarix' || cmd === '/sozlamalar' || cmd === '/yordam' ||
     text === '📊 Bugungi holat' || text === '➖ Xarajat' || text === '💰 Pul tushdi' ||
     text === '💳 Kredit' || text === "🏦 Jamg'arma" || text === '⚙️ Sozlamalar';
 
@@ -609,6 +740,41 @@ async function handleMessage(msg) {
   }
 
   if (cmd === '/jamgarma' || text === "🏦 Jamg'arma") {
+    await showSavings(chatId, profile);
+    return;
+  }
+
+  if (cmd === '/maqsad' || cmd === '/maqsadlar') {
+    const args = text.replace(/^\/\w+(@\w+)?\s*/, '').trim();
+    if (args) {
+      const parsed = parseGoalCommand(args);
+      if (!parsed) {
+        await sendMessage(
+          chatId,
+          "Format: <code>/maqsad Nomi summa muddat</code>\n<i>Masalan: <code>/maqsad Telefon 3 mln 6 oy</code></i>",
+          { reply_markup: MAIN_KB }
+        );
+        return;
+      }
+      try {
+        const created = await createGoal(profile, {
+          title: parsed.title,
+          targetAmount: parsed.amount,
+          months: parsed.months,
+        });
+        const snap = await getSnapshot(profile);
+        const goal = (snap.budget.goals || []).find((g) => g.id === created.id);
+        const qRow = goal ? goalQuickRow(goal) : [];
+        await sendMessage(
+          chatId,
+          `✅ <b>Maqsad yaratildi!</b>\n\n${goal ? formatGoalBlock(goal, snap.budget.today) : ''}`,
+          { reply_markup: qRow.length ? { inline_keyboard: [qRow] } : MAIN_KB }
+        );
+      } catch (e) {
+        await sendMessage(chatId, `⚠️ ${escapeHtml(e?.message || 'Xato')}`, { reply_markup: MAIN_KB });
+      }
+      return;
+    }
     await showSavings(chatId, profile);
     return;
   }
@@ -731,6 +897,37 @@ async function handleMessage(msg) {
     return;
   }
 
+  if (st?.step === 'await_goal') {
+    const parsed = parseGoalCommand(text);
+    if (!parsed) {
+      await sendMessage(
+        chatId,
+        "Tushunmadim. Format: <code>Nomi summa muddat</code>\n<i>Masalan: <code>Telefon 3 mln 6 oy</code> yoki <code>6 oyda 3 mln</code></i>",
+        { reply_markup: cancelMarkup() }
+      );
+      return;
+    }
+    await setBotState(profile.id, null);
+    try {
+      const created = await createGoal(profile, {
+        title: parsed.title,
+        targetAmount: parsed.amount,
+        months: parsed.months,
+      });
+      const snap = await getSnapshot(profile);
+      const goal = (snap.budget.goals || []).find((g) => g.id === created.id);
+      const qRow = goal ? goalQuickRow(goal) : [];
+      await sendMessage(
+        chatId,
+        `✅ <b>Maqsad yaratildi!</b>\n\n${goal ? formatGoalBlock(goal, snap.budget.today) : ''}`,
+        { reply_markup: qRow.length ? { inline_keyboard: [qRow] } : MAIN_KB }
+      );
+    } catch (e) {
+      await sendMessage(chatId, `⚠️ ${escapeHtml(e?.message || 'Xato')}`, { reply_markup: MAIN_KB });
+    }
+    return;
+  }
+
   if (st?.step === 'await_saving_add' || st?.step === 'await_saving_withdraw') {
     const amount = parseAmountToken(text);
     if (!amount) {
@@ -744,11 +941,15 @@ async function handleMessage(msg) {
       await moveSaving(profile, {
         amount,
         direction: st.step === 'await_saving_withdraw' ? 'withdraw' : 'add',
+        goalId: st.goal_id || null,
       });
       const snap = await getSnapshot(profile);
+      const goal = st.goal_id ? (snap.budget.goals || []).find((g) => g.id === st.goal_id) : null;
       await sendMessage(
         chatId,
-        `✅ Bajarildi!\n🏦 Jamg'arma: <b>${fmtSum(snap.budget.savingsBalance)}</b>\n🎯 Bugungi limit: <b>${fmtSum(snap.budget.dailyLimit)}</b>`,
+        `✅ Bajarildi!\n` +
+        (goal ? `\n${formatGoalBlock(goal, snap.budget.today)}\n\n` : '') +
+        `🏦 Jami jamg'arma: <b>${fmtSum(snap.budget.savingsBalance)}</b>\n🎯 Bugungi limit: <b>${fmtSum(snap.budget.dailyLimit)}</b>`,
         { reply_markup: MAIN_KB }
       );
     } catch (e) {

@@ -16,6 +16,7 @@ const PATHS = {
   arrowDown: 'M12 5v14 M6 13l6 6 6-6',
   arrowUp: 'M12 19V5 M6 11l6-6 6 6',
   edit: 'M12 20h9 M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
+  target: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10z M12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2z',
 };
 
 export default function Ic({ n, size = 20 }) {

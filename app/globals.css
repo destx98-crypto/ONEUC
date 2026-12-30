@@ -546,6 +546,46 @@ button { cursor: pointer; }
 }
 .toggle.on i { transform: translateX(20px); }
 
+.goal-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+.goal-stat {
+  background: var(--surface-muted);
+  border-radius: 10px;
+  padding: 8px 8px;
+  min-width: 0;
+}
+.goal-stat span {
+  display: block;
+  font-size: 11px;
+  color: var(--ink-soft);
+  margin-bottom: 2px;
+}
+.goal-stat b {
+  display: block;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.goal-actions {
+  display: flex;
+  gap: 8px;
+}
+.goal-notice {
+  background: var(--amber-soft);
+  color: #7A4605;
+  border: 1px solid rgba(184, 107, 8, 0.2);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
