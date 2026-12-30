@@ -71,7 +71,7 @@ async function runDaily(req) {
 
       lines.push(formatDailySummary(b, p));
       lines.push('');
-      lines.push('<i>Xarajat yozish uchun shunchaki: <code>45000 tushlik</code></i>');
+      lines.push('<i>Xarajat yozish uchun shunchaki: <code>45 000 tushlik</code></i>');
 
       const kb = [];
       if (b.urgentBills.some((x) => x.daysUntil <= 1)) {

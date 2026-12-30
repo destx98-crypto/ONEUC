@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useState, useCallback } from 'react';
 import Ic from '../components/Icons';
+import AmountInput from '../components/AmountInput';
+import StatsView from '../components/StatsView';
 import { api } from '../lib/client';
 import {
   CATEGORIES,
@@ -9,6 +11,7 @@ import {
   RESERVE_MODES,
   fmtSum,
   fmtShort,
+  fmtInputAmount,
   fmtDateUz,
   fmtDateUzFull,
   addMonths,
@@ -101,7 +104,7 @@ export default function Home() {
         oylik_day: String(snap.profile.oylik_day),
         avans_day: String(snap.profile.avans_day),
         save_percent: String(snap.profile.save_percent),
-        savings_goal: snap.profile.savings_goal ? String(snap.profile.savings_goal) : '',
+        savings_goal: snap.profile.savings_goal ? fmtInputAmount(snap.profile.savings_goal) : '',
         savings_goal_name: snap.profile.savings_goal_name || '',
         reminders_enabled: Boolean(snap.profile.reminders_enabled),
       });
@@ -190,7 +193,7 @@ export default function Home() {
     setModal('bill');
   };
   const openEditBill = (bill) => {
-    setBillForm({ id: bill.id, title: bill.title, amount: String(bill.amount), due_day: String(bill.due_day), kind: bill.kind, reserve_mode: bill.reserve_mode });
+    setBillForm({ id: bill.id, title: bill.title, amount: fmtInputAmount(bill.amount), due_day: String(bill.due_day), kind: bill.kind, reserve_mode: bill.reserve_mode });
     setModal('bill');
   };
   const openSaving = (direction, goalId = '') => {
@@ -213,7 +216,7 @@ export default function Home() {
     setGoalForm({
       id: g.id,
       title: g.title,
-      target_amount: String(g.target_amount),
+      target_amount: fmtInputAmount(g.target_amount),
       mode: 'date',
       months: String(Math.max(1, Math.round(g.monthsLeft || 6))),
       deadline_date: g.deadline_date,
@@ -316,7 +319,7 @@ export default function Home() {
           <div className="grid2">
             <div className="field">
               <label>Kredit summasi (so'm)</label>
-              <input className="input num" inputMode="numeric" placeholder="0" value={onbForm.credit_amount} onChange={(e) => setOnbForm({ ...onbForm, credit_amount: e.target.value })} />
+              <AmountInput placeholder="3 500 000" value={onbForm.credit_amount} onChange={(v) => setOnbForm({ ...onbForm, credit_amount: v })} />
             </div>
             <div className="field">
               <label>Kredit kuni</label>
@@ -335,7 +338,7 @@ export default function Home() {
           <div className="grid2">
             <div className="field">
               <label>Hozir qo'ldagi pul</label>
-              <input className="input num" inputMode="numeric" placeholder="Ixtiyoriy" value={onbForm.initial_balance} onChange={(e) => setOnbForm({ ...onbForm, initial_balance: e.target.value })} />
+              <AmountInput placeholder="Ixtiyoriy" value={onbForm.initial_balance} onChange={(v) => setOnbForm({ ...onbForm, initial_balance: v })} />
             </div>
             <div className="field">
               <label>Avto-jamg'arma (%)</label>
@@ -484,7 +487,7 @@ export default function Home() {
                 {todayTx.length === 0 ? (
                   <div className="sub" style={{ textAlign: 'center', padding: '10px 0' }}>
                     Bugun hali amal kiritilmagan.<br />
-                    <span className="faint">Botga shunchaki <b>45000 tushlik</b> deb yozishingiz ham mumkin.</span>
+                    <span className="faint">Botga shunchaki <b>45 000 tushlik</b> deb yozishingiz ham mumkin.</span>
                   </div>
                 ) : (
                   <div className="tx-list">
@@ -697,6 +700,13 @@ export default function Home() {
             </>
           )}
 
+          {tab === 'stats' && (
+            <StatsView
+              monthlyStats={b.monthlyStats || []}
+              overallStats={b.overallStats || null}
+            />
+          )}
+
           {tab === 'history' && (
             <>
               <div className="card">
@@ -730,7 +740,7 @@ export default function Home() {
               {b.categories.length > 0 && (
                 <div className="card">
                   <div className="faint" style={{ fontWeight: 700, textTransform: 'uppercase', marginBottom: 12 }}>
-                    Kategoriyalar bo'yicha
+                    Kategoriyalar bo'yicha (joriy davr = 100%)
                   </div>
                   {b.categories.map((c) => (
                     <div className="cat-row" key={c.key}>
@@ -739,7 +749,7 @@ export default function Home() {
                         <span className="num">{fmtSum(c.total)} <span className="faint">({c.pct}%)</span></span>
                       </div>
                       <div className="bar-track light">
-                        <div className="bar-fill green" style={{ width: `${Math.max(4, c.pct)}%` }} />
+                        <div className="bar-fill" style={{ width: `${Math.max(4, c.pct)}%`, background: c.color || 'var(--accent)' }} />
                       </div>
                     </div>
                   ))}
@@ -822,7 +832,7 @@ export default function Home() {
                 </div>
                 <div className="field">
                   <label>Maqsad summasi (so'm)</label>
-                  <input className="input num" inputMode="numeric" placeholder="0" value={setForm.savings_goal} onChange={(e) => setSetForm({ ...setForm, savings_goal: e.target.value })} />
+                  <AmountInput placeholder="0" value={setForm.savings_goal} onChange={(v) => setSetForm({ ...setForm, savings_goal: v })} />
                 </div>
                 <div className="row" style={{ padding: '6px 0 14px' }}>
                   <div>
@@ -862,7 +872,7 @@ export default function Home() {
                     <b style={{ fontSize: 14 }}>Balansni to'g'irlash</b>
                     <div className="faint num">Hozir tizimda: {fmtSum(b.walletBalance)}</div>
                   </div>
-                  <button className="btn soft sm" onClick={() => { setBalInput(String(Math.max(0, b.walletBalance))); setModal('balance'); }}>
+                  <button className="btn soft sm" onClick={() => { setBalInput(fmtInputAmount(Math.max(0, b.walletBalance))); setModal('balance'); }}>
                     O'zgartirish
                   </button>
                 </div>
@@ -873,9 +883,10 @@ export default function Home() {
                   Telegram chat buyruqlari
                 </div>
                 <div className="sub" style={{ fontSize: 13 }}>
-                  • <b>45000 tushlik</b> — tez xarajat qo'shish<br />
+                  • <b>45 000 tushlik</b> — tez xarajat qo'shish<br />
                   • <b>35k taksi</b> / <b>1.5m telefon</b> — qisqartma bilan<br />
                   • <b>/kirim</b> — oylik yoki avans kiritish<br />
+                  • <b>/statistika</b> — oylik jadval va tahlil<br />
                   • <b>/kredit</b> — 11-kun kreditini boshqarish<br />
                   • <b>/maqsad Telefon 3 mln 6 oy</b> — maqsad qo'shish<br />
                   • <b>/holat</b> — bugungi limit va qoldiq<br />
@@ -895,8 +906,11 @@ export default function Home() {
           <button className={tab === 'bills' ? 'on' : ''} onClick={() => setTab('bills')}>
             <Ic n="card" /><span>To'lovlar</span>
           </button>
+          <button className={tab === 'stats' ? 'on' : ''} onClick={() => setTab('stats')}>
+            <Ic n="pie" /><span>Statistika</span>
+          </button>
           <button className={tab === 'history' ? 'on' : ''} onClick={() => setTab('history')}>
-            <Ic n="chart" /><span>Tarix</span>
+            <Ic n="list" /><span>Tarix</span>
           </button>
           <button className={tab === 'settings' ? 'on' : ''} onClick={() => setTab('settings')}>
             <Ic n="settings" /><span>Sozlama</span>
@@ -905,113 +919,141 @@ export default function Home() {
       )}
 
       {/* Modal: Pul tushdi */}
-      {modal === 'income' && (
-        <div className="modal" onClick={() => setModal(null)}>
-          <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="sheet-handle" />
-            <div className="sheet-head">
-              <h3>Pul tushdi</h3>
-              <button className="icon-btn" onClick={() => setModal(null)}>✕</button>
-            </div>
-            <div className="seg">
-              {Object.entries(INCOME_KINDS).map(([k, v]) => (
-                <button key={k} type="button" className={incForm.kind === k ? 'on' : ''} onClick={() => setIncForm({ ...incForm, kind: k })}>
-                  {v.label}
-                </button>
-              ))}
-            </div>
-            <div className="field">
-              <label>Tushgan summa (so'm)</label>
-              <input className="input big num" inputMode="numeric" autoFocus placeholder="0" value={incForm.amount} onChange={(e) => setIncForm({ ...incForm, amount: e.target.value })} />
-            </div>
-            <div className="field">
-              <label>Izoh (ixtiyoriy)</label>
-              <input className="input" placeholder="Masalan: Dekabr avansi" value={incForm.note} onChange={(e) => setIncForm({ ...incForm, note: e.target.value })} />
-            </div>
-            {(profile.save_percent > 0 || activeGoals.length > 0) && isPaydayKind && (
-              <div className="row" style={{ marginBottom: 10 }}>
-                <span className="sub">
-                  {incForm.useGoalShare && selectedIncGoal
-                    ? `"${selectedIncGoal.title}" ulushi ajratilsin`
-                    : `Avto-jamg'arma (${profile.save_percent}%) ajratilsin`}
-                </span>
-                <button type="button" className={`toggle ${incForm.autoSave ? 'on' : ''}`} onClick={() => setIncForm({ ...incForm, autoSave: !incForm.autoSave })}>
-                  <i />
-                </button>
+      {modal === 'income' && (() => {
+        const avansLooksBig = incForm.kind === 'avans' && b.typicalOylik > 0 && incAmt >= b.typicalOylik;
+        const oylikLooksSmall =
+          incForm.kind === 'oylik' &&
+          b.typicalAvans > 0 &&
+          b.typicalOylik > b.typicalAvans &&
+          incAmt > 0 &&
+          incAmt <= b.typicalAvans * 1.15;
+
+        return (
+          <div className="modal" onClick={() => setModal(null)}>
+            <div className="sheet" onClick={(e) => e.stopPropagation()}>
+              <div className="sheet-handle" />
+              <div className="sheet-head">
+                <h3>Pul tushdi</h3>
+                <button className="icon-btn" onClick={() => setModal(null)}>✕</button>
               </div>
-            )}
-            {incForm.autoSave && isPaydayKind && activeGoals.length > 0 && (
+              <div className="seg">
+                {Object.entries(INCOME_KINDS).map(([k, v]) => (
+                  <button key={k} type="button" className={incForm.kind === k ? 'on' : ''} onClick={() => setIncForm({ ...incForm, kind: k })}>
+                    {v.label}
+                  </button>
+                ))}
+              </div>
               <div className="field">
-                <label>Qayerga yo'naltirilsin</label>
-                <select
-                  value={incForm.goal_id}
-                  onChange={(e) => {
-                    const gid = e.target.value;
-                    setIncForm({ ...incForm, goal_id: gid, useGoalShare: gid ? incForm.useGoalShare : false });
-                  }}
-                >
-                  <option value="">Umumiy jamg'arma</option>
-                  {activeGoals.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.title} (davr ulushi: {fmtSum(g.requiredPerCycle)})
-                    </option>
-                  ))}
-                </select>
-                {selectedIncGoal && (
-                  <div className="chips" style={{ marginTop: 8, marginBottom: 0 }}>
-                    <button
-                      type="button"
-                      className={`chip ${!incForm.useGoalShare ? 'on' : ''}`}
-                      onClick={() => setIncForm({ ...incForm, useGoalShare: false })}
-                    >
-                      {profile.save_percent}% ({fmtShort(Math.round((incAmt * profile.save_percent) / 100))})
-                    </button>
-                    <button
-                      type="button"
-                      className={`chip ${incForm.useGoalShare ? 'on' : ''}`}
-                      onClick={() => setIncForm({ ...incForm, useGoalShare: true })}
-                    >
-                      Davr ulushi ({fmtShort(selectedIncGoal.requiredPerCycle)})
-                    </button>
-                  </div>
-                )}
+                <label>Tushgan summa (so'm)</label>
+                <AmountInput
+                  className="input big num"
+                  autoFocus
+                  placeholder={incForm.kind === 'avans' ? '2 000 000' : '9 000 000'}
+                  value={incForm.amount}
+                  onChange={(v) => setIncForm({ ...incForm, amount: v })}
+                />
               </div>
-            )}
-            {incAmt > 0 && (
-              <div className="preview-box num">
-                {previewSave > 0 && (
-                  <div>
-                    <span>{selectedIncGoal ? `Maqsad (${selectedIncGoal.title})` : "Jamg'armaga"}</span>
-                    <b>-{fmtSum(previewSave)}</b>
-                  </div>
-                )}
-                <div><span>Kredit/to'lov band</span><b>{fmtSum(b.reservedTotal)}</b></div>
-                <div><span>Yangi kunlik limit ({b.cycle.daysLeft} kun)</span><b>{fmtSum(previewDaily)}</b></div>
+              {avansLooksBig && (
+                <div className="smart-warn">
+                  <span>Avans odatda oylikdan kamroq bo'ladi (oxirgi oylik: <b className="num">{fmtSum(b.typicalOylik)}</b>).</span>
+                  <button type="button" onClick={() => setIncForm({ ...incForm, kind: 'oylik' })}>Oylik qilish</button>
+                </div>
+              )}
+              {oylikLooksSmall && (
+                <div className="smart-warn">
+                  <span>Bu summa avansga o'xshaydi (oxirgi avans: <b className="num">{fmtSum(b.typicalAvans)}</b>).</span>
+                  <button type="button" onClick={() => setIncForm({ ...incForm, kind: 'avans' })}>Avans qilish</button>
+                </div>
+              )}
+              <div className="field">
+                <label>Izoh (ixtiyoriy)</label>
+                <input className="input" placeholder="Masalan: Dekabr avansi" value={incForm.note} onChange={(e) => setIncForm({ ...incForm, note: e.target.value })} />
               </div>
-            )}
-            <button
-              className="btn"
-              disabled={busy || incAmt <= 0}
-              onClick={async () => {
-                const ok = await mutate('/api/transactions', 'POST', {
-                  tx_type: 'income',
-                  category: incForm.kind,
-                  amount: incAmt,
-                  note: incForm.note,
-                  auto_save: incForm.autoSave,
-                  goal_id: incForm.autoSave && isPaydayKind && incForm.goal_id ? incForm.goal_id : null,
-                  auto_save_amount: incForm.autoSave && isPaydayKind && selectedIncGoal && incForm.useGoalShare
-                    ? selectedIncGoal.requiredPerCycle
-                    : null,
-                }, 'Kirim saqlandi!');
-                if (ok) setModal(null);
-              }}
-            >
-              Saqlash va limitni hisoblash
-            </button>
+              {(profile.save_percent > 0 || activeGoals.length > 0) && isPaydayKind && (
+                <div className="row" style={{ marginBottom: 10 }}>
+                  <span className="sub">
+                    {incForm.useGoalShare && selectedIncGoal
+                      ? `"${selectedIncGoal.title}" ulushi ajratilsin`
+                      : `Avto-jamg'arma (${profile.save_percent}%) ajratilsin`}
+                  </span>
+                  <button type="button" className={`toggle ${incForm.autoSave ? 'on' : ''}`} onClick={() => setIncForm({ ...incForm, autoSave: !incForm.autoSave })}>
+                    <i />
+                  </button>
+                </div>
+              )}
+              {incForm.autoSave && isPaydayKind && activeGoals.length > 0 && (
+                <div className="field">
+                  <label>Qayerga yo'naltirilsin</label>
+                  <select
+                    value={incForm.goal_id}
+                    onChange={(e) => {
+                      const gid = e.target.value;
+                      setIncForm({ ...incForm, goal_id: gid, useGoalShare: gid ? incForm.useGoalShare : false });
+                    }}
+                  >
+                    <option value="">Umumiy jamg'arma</option>
+                    {activeGoals.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.title} (davr ulushi: {fmtSum(g.requiredPerCycle)})
+                      </option>
+                    ))}
+                  </select>
+                  {selectedIncGoal && (
+                    <div className="chips" style={{ marginTop: 8, marginBottom: 0 }}>
+                      <button
+                        type="button"
+                        className={`chip ${!incForm.useGoalShare ? 'on' : ''}`}
+                        onClick={() => setIncForm({ ...incForm, useGoalShare: false })}
+                      >
+                        {profile.save_percent}% ({fmtShort(Math.round((incAmt * profile.save_percent) / 100))})
+                      </button>
+                      <button
+                        type="button"
+                        className={`chip ${incForm.useGoalShare ? 'on' : ''}`}
+                        onClick={() => setIncForm({ ...incForm, useGoalShare: true })}
+                      >
+                        Davr ulushi ({fmtShort(selectedIncGoal.requiredPerCycle)})
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+              {incAmt > 0 && (
+                <div className="preview-box num">
+                  {previewSave > 0 && (
+                    <div>
+                      <span>{selectedIncGoal ? `Maqsad (${selectedIncGoal.title})` : "Jamg'armaga"}</span>
+                      <b>-{fmtSum(previewSave)}</b>
+                    </div>
+                  )}
+                  <div><span>Kredit/to'lov band</span><b>{fmtSum(b.reservedTotal)}</b></div>
+                  <div><span>Yangi kunlik limit ({b.cycle.daysLeft} kun)</span><b>{fmtSum(previewDaily)}</b></div>
+                </div>
+              )}
+              <button
+                className="btn"
+                disabled={busy || incAmt <= 0}
+                onClick={async () => {
+                  const ok = await mutate('/api/transactions', 'POST', {
+                    tx_type: 'income',
+                    category: incForm.kind,
+                    amount: incAmt,
+                    note: incForm.note,
+                    auto_save: incForm.autoSave,
+                    goal_id: incForm.autoSave && isPaydayKind && incForm.goal_id ? incForm.goal_id : null,
+                    auto_save_amount: incForm.autoSave && isPaydayKind && selectedIncGoal && incForm.useGoalShare
+                      ? selectedIncGoal.requiredPerCycle
+                      : null,
+                  }, 'Kirim saqlandi!');
+                  if (ok) setModal(null);
+                }}
+              >
+                Saqlash va limitni hisoblash
+              </button>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Modal: Xarajat */}
       {modal === 'expense' && (
@@ -1023,12 +1065,23 @@ export default function Home() {
               <button className="icon-btn" onClick={() => setModal(null)}>✕</button>
             </div>
             <div className="field">
-              <input className="input big num" inputMode="numeric" autoFocus placeholder="0 so'm" value={expForm.amount} onChange={(e) => setExpForm({ ...expForm, amount: e.target.value })} />
+              <AmountInput
+                className="input big num"
+                autoFocus
+                placeholder="50 000"
+                value={expForm.amount}
+                onChange={(v) => setExpForm({ ...expForm, amount: v })}
+              />
             </div>
             <div className="chips">
               {QUICK_AMOUNTS.map((a) => (
-                <button key={a} type="button" className="chip num" onClick={() => setExpForm({ ...expForm, amount: String(a) })}>
-                  {a / 1000}k
+                <button
+                  key={a}
+                  type="button"
+                  className={`chip num ${cleanNum(expForm.amount) === a ? 'on' : ''}`}
+                  onClick={() => setExpForm({ ...expForm, amount: fmtInputAmount(a) })}
+                >
+                  {fmtShort(a)}
                 </button>
               ))}
             </div>
@@ -1087,7 +1140,7 @@ export default function Home() {
             <div className="grid2">
               <div className="field">
                 <label>Summa (so'm)</label>
-                <input className="input num" inputMode="numeric" value={billForm.amount} onChange={(e) => setBillForm({ ...billForm, amount: e.target.value })} />
+                <AmountInput placeholder="3 500 000" value={billForm.amount} onChange={(v) => setBillForm({ ...billForm, amount: v })} />
               </div>
               <div className="field">
                 <label>To'lov kuni (1–31)</label>
@@ -1166,7 +1219,13 @@ export default function Home() {
               )}
               <div className="field">
                 <label>Summa (so'm)</label>
-                <input className="input big num" inputMode="numeric" autoFocus placeholder="0" value={savForm.amount} onChange={(e) => setSavForm({ ...savForm, amount: e.target.value })} />
+                <AmountInput
+                  className="input big num"
+                  autoFocus
+                  placeholder="200 000"
+                  value={savForm.amount}
+                  onChange={(v) => setSavForm({ ...savForm, amount: v })}
+                />
               </div>
               {quickShares.length > 0 && (
                 <div className="chips">
@@ -1175,7 +1234,7 @@ export default function Home() {
                       key={q.label}
                       type="button"
                       className="chip num"
-                      onClick={() => setSavForm({ ...savForm, amount: String(q.amt) })}
+                      onClick={() => setSavForm({ ...savForm, amount: fmtInputAmount(q.amt) })}
                     >
                       {q.label}: {fmtShort(q.amt)}
                     </button>
@@ -1226,12 +1285,11 @@ export default function Home() {
             </div>
             <div className="field">
               <label>Kerakli summa (so'm)</label>
-              <input
+              <AmountInput
                 className="input big num"
-                inputMode="numeric"
                 placeholder="3 000 000"
                 value={goalForm.target_amount}
-                onChange={(e) => setGoalForm({ ...goalForm, target_amount: e.target.value })}
+                onChange={(v) => setGoalForm({ ...goalForm, target_amount: v })}
               />
             </div>
             <div className="chips">
@@ -1240,9 +1298,9 @@ export default function Home() {
                   key={a}
                   type="button"
                   className={`chip num ${cleanNum(goalForm.target_amount) === a ? 'on' : ''}`}
-                  onClick={() => setGoalForm({ ...goalForm, target_amount: String(a) })}
+                  onClick={() => setGoalForm({ ...goalForm, target_amount: fmtInputAmount(a) })}
                 >
-                  {a / 1000000} mln
+                  {fmtShort(a)}
                 </button>
               ))}
             </div>
@@ -1344,7 +1402,13 @@ export default function Home() {
               Karta va naqd pulingizdagi hozirgi aniq summani kiriting. Kunlik limit shu bo'yicha qayta hisoblanadi.
             </p>
             <div className="field">
-              <input className="input big num" inputMode="numeric" autoFocus value={balInput} onChange={(e) => setBalInput(e.target.value)} />
+              <AmountInput
+                className="input big num"
+                autoFocus
+                placeholder="1 850 000"
+                value={balInput}
+                onChange={(v) => setBalInput(v)}
+              />
             </div>
             <button
               className="btn"

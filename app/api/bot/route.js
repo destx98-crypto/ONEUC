@@ -14,6 +14,7 @@ import {
   parseGoalCommand,
   goalProgressBar,
   formatDailySummary,
+  formatMonthlyStatsSummary,
   escapeHtml,
 } from '../../../lib/budget';
 import {
@@ -38,7 +39,8 @@ const MAIN_KB = {
   keyboard: [
     [{ text: '📊 Bugungi holat' }, { text: '➖ Xarajat' }],
     [{ text: '💰 Pul tushdi' }, { text: '💳 Kredit' }],
-    [{ text: "🏦 Jamg'arma" }, { text: '⚙️ Sozlamalar' }],
+    [{ text: "🏦 Jamg'arma" }, { text: '📈 Statistika' }],
+    [{ text: '⚙️ Sozlamalar' }],
   ],
   resize_keyboard: true,
 };
@@ -77,8 +79,9 @@ function helpText(p) {
     `🏦 Avto-jamg'arma: <b>${p.save_percent}%</b>`,
     '',
     '<b>Tez ishlatish:</b>',
-    '• Xarajat: <code>45000 tushlik</code>, <code>35k taksi</code>, <code>120 000 bozor</code>',
+    '• Xarajat: <code>45 000 tushlik</code>, <code>35k taksi</code>, <code>120 000 bozor</code>',
     '• Kirim: <b>💰 Pul tushdi</b> yoki /kirim',
+    '• Statistika va tahlil: <b>📈 Statistika</b> yoki /statistika',
     '• Kredit (11-kun): <b>💳 Kredit</b> yoki /kredit',
     '• Maqsadli jamg\'arma: /maqsad (masalan: <code>/maqsad Telefon 3 mln 6 oy</code>)',
     '• Bugungi limit: <b>📊 Bugungi holat</b> yoki /holat',
@@ -335,6 +338,9 @@ async function sendIncomeResult(chatId, profile, { tx, savedTx }) {
     `${kInfo.emoji} <b>${kInfo.label} qabul qilindi: +${fmtSum(tx.amount)}</b>`,
     '',
   ];
+  if (tx.category === 'avans' && b.typicalOylik > 0 && Number(tx.amount) >= b.typicalOylik) {
+    lines.push(`⚠️ <i>Avans odatda oylikdan kamroq bo'ladi (oxirgi oylik: ${fmtSum(b.typicalOylik)}). Agar bu oylik bo'lsa, bekor qilib "Oylik" sifatida kiriting.</i>`);
+  }
   if (savedTx) {
     lines.push(`🏦 Avto-jamg'arma (${profile.save_percent}%): <b>${fmtSum(savedTx.amount)}</b>`);
   }
@@ -388,7 +394,7 @@ async function handleCallback(cq) {
     await answerCallbackQuery(cq.id);
     await sendMessage(
       chatId,
-      `${INCOME_KINDS[kind].emoji} <b>${INCOME_KINDS[kind].label}</b> summasini yuboring:\n<i>Masalan: <code>4500000</code> yoki <code>4.5 mln</code></i>`,
+      `${INCOME_KINDS[kind].emoji} <b>${INCOME_KINDS[kind].label}</b> summasini yuboring:\n<i>Masalan: <code>${kind === 'avans' ? '2 000 000' : '9 000 000'}</code> yoki <code>4.5 mln</code></i>`,
       { reply_markup: cancelMarkup() }
     );
     return;
@@ -399,7 +405,7 @@ async function handleCallback(cq) {
     await answerCallbackQuery(cq.id);
     await sendMessage(
       chatId,
-      "💳 Oylik kredit summasini yuboring (oyning <b>11-kuni</b> yechib olinadi).\n<i>Masalan: <code>1500000</code> yoki o'chirish uchun <code>0</code></i>",
+      "💳 Oylik kredit summasini yuboring (oyning <b>11-kuni</b> yechib olinadi).\n<i>Masalan: <code>3 500 000</code> yoki o'chirish uchun <code>0</code></i>",
       { reply_markup: cancelMarkup() }
     );
     return;
@@ -449,7 +455,7 @@ async function handleCallback(cq) {
     await answerCallbackQuery(cq.id);
     await sendMessage(
       chatId,
-      "Majburiy to'lovni shu ko'rinishda yuboring:\n<code>Nomi summa kun</code>\n<i>Masalan: <code>Internet 120000 5</code> yoki <code>Ijara 2.5m 1</code></i>",
+      "Majburiy to'lovni shu ko'rinishda yuboring:\n<code>Nomi summa kun</code>\n<i>Masalan: <code>Internet 120 000 5</code> yoki <code>Ijara 2.5m 1</code></i>",
       { reply_markup: cancelMarkup() }
     );
     return;
@@ -550,7 +556,7 @@ async function handleCallback(cq) {
     await answerCallbackQuery(cq.id);
     await sendMessage(
       chatId,
-      "👛 Hozir karta va naqd pulingizda jami qancha summa bor?\n<i>Masalan: <code>1850000</code></i>",
+      "👛 Hozir karta va naqd pulingizda jami qancha summa bor?\n<i>Masalan: <code>1 850 000</code></i>",
       { reply_markup: cancelMarkup() }
     );
     return;
@@ -675,9 +681,10 @@ async function handleMessage(msg) {
   const menuMatch =
     cmd === '/start' || cmd === '/holat' || cmd === '/bugun' || cmd === '/kirim' ||
     cmd === '/chiqim' || cmd === '/kredit' || cmd === '/jamgarma' || cmd === '/maqsad' || cmd === '/maqsadlar' ||
+    cmd === '/statistika' || cmd === '/stats' ||
     cmd === '/majburiy' || cmd === '/balans' || cmd === '/tarix' || cmd === '/sozlamalar' || cmd === '/yordam' ||
     text === '📊 Bugungi holat' || text === '➖ Xarajat' || text === '💰 Pul tushdi' ||
-    text === '💳 Kredit' || text === "🏦 Jamg'arma" || text === '⚙️ Sozlamalar';
+    text === '💳 Kredit' || text === "🏦 Jamg'arma" || text === '📈 Statistika' || text === '⚙️ Sozlamalar';
 
   if (menuMatch && profile.bot_state) {
     await setBotState(profile.id, null);
@@ -719,6 +726,15 @@ async function handleMessage(msg) {
     return;
   }
 
+  if (cmd === '/statistika' || cmd === '/stats' || text === '📈 Statistika') {
+    const snap = await getSnapshot(profile);
+    const cur = snap.budget.monthlyStats?.[0] || null;
+    await sendMessage(chatId, formatMonthlyStatsSummary(cur, snap.budget.overallStats), {
+      reply_markup: { inline_keyboard: miniAppRow() },
+    });
+    return;
+  }
+
   if (cmd === '/kirim' || text === '💰 Pul tushdi') {
     await sendMessage(chatId, 'Qanday pul tushdi?', { reply_markup: incomePickerMarkup() });
     return;
@@ -728,7 +744,7 @@ async function handleMessage(msg) {
     await setBotState(profile.id, { step: 'await_expense' });
     await sendMessage(
       chatId,
-      "Xarajatni yuboring:\n<i>Masalan: <code>45000 tushlik</code>, <code>30k taksi</code>, <code>120 000 bozor</code></i>",
+      "Xarajatni yuboring:\n<i>Masalan: <code>45 000 tushlik</code>, <code>30k taksi</code>, <code>120 000 bozor</code></i>",
       { reply_markup: cancelMarkup() }
     );
     return;
@@ -783,7 +799,7 @@ async function handleMessage(msg) {
     await setBotState(profile.id, { step: 'await_balance' });
     await sendMessage(
       chatId,
-      "👛 Hozir karta va naqd pulingizda jami qancha bor?\n<i>Masalan: <code>1850000</code></i>",
+      "👛 Hozir karta va naqd pulingizda jami qancha bor?\n<i>Masalan: <code>1 850 000</code></i>",
       { reply_markup: cancelMarkup() }
     );
     return;
@@ -810,7 +826,7 @@ async function handleMessage(msg) {
     const parsed = parseQuickEntry(text);
     const amount = parsed?.amount || parseAmountToken(text);
     if (!amount) {
-      await sendMessage(chatId, "Summani tushunmadim. Masalan: <code>4500000</code> yoki <code>4.5 mln</code>", {
+      await sendMessage(chatId, "Summani tushunmadim. Masalan: <code>9 000 000</code> yoki <code>4.5 mln</code>", {
         reply_markup: cancelMarkup(),
       });
       return;
@@ -825,7 +841,7 @@ async function handleMessage(msg) {
   if (st?.step === 'await_expense') {
     const parsed = parseQuickEntry(text);
     if (!parsed) {
-      await sendMessage(chatId, "Masalan: <code>45000 tushlik</code> yoki <code>35k taksi</code>", {
+      await sendMessage(chatId, "Masalan: <code>45 000 tushlik</code> yoki <code>35k taksi</code>", {
         reply_markup: cancelMarkup(),
       });
       return;
@@ -841,7 +857,7 @@ async function handleMessage(msg) {
     const isZero = /^0+$/.test(trimmed);
     const amount = isZero ? 0 : parseAmountToken(trimmed);
     if (amount === null) {
-      await sendMessage(chatId, "Summani yuboring. Masalan: <code>1500000</code> (o'chirish uchun <code>0</code>)", {
+      await sendMessage(chatId, "Summani yuboring. Masalan: <code>3 500 000</code> (o'chirish uchun <code>0</code>)", {
         reply_markup: cancelMarkup(),
       });
       return;
@@ -862,10 +878,11 @@ async function handleMessage(msg) {
   }
 
   if (st?.step === 'await_bill') {
-    // Format: "Internet 120000 5"
-    const m = /^(.+?)\s+(\d[\d.,]*(?:\s*(?:mln|m|ming|k))?)\s+(\d{1,2})$/i.exec(text);
+    // Format: "Internet 120 000 5" yoki "Internet 120000 5" yoki "Ijara 2.5m 1"
+    const normalizedText = text.replace(/\u00A0/g, ' ').trim();
+    const m = /^(.+?)\s+(\d{1,3}(?:[ .,]\d{3})+|\d+(?:[.,]\d+)?(?:\s*(?:mln|m|ming|k))?)\s+(\d{1,2})$/i.exec(normalizedText);
     if (!m) {
-      await sendMessage(chatId, "Format: <code>Nomi summa kun</code>\n<i>Masalan: <code>Internet 120000 5</code></i>", {
+      await sendMessage(chatId, "Format: <code>Nomi summa kun</code>\n<i>Masalan: <code>Internet 120 000 5</code></i>", {
         reply_markup: cancelMarkup(),
       });
       return;
@@ -874,7 +891,7 @@ async function handleMessage(msg) {
     const amount = parseAmountToken(m[2]);
     const dueDay = Number(m[3]);
     if (!title || !amount || !Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31) {
-      await sendMessage(chatId, "Ma'lumot noto'g'ri. Masalan: <code>Internet 120000 5</code>", {
+      await sendMessage(chatId, "Ma'lumot noto'g'ri. Masalan: <code>Internet 120 000 5</code>", {
         reply_markup: cancelMarkup(),
       });
       return;
@@ -931,7 +948,7 @@ async function handleMessage(msg) {
   if (st?.step === 'await_saving_add' || st?.step === 'await_saving_withdraw') {
     const amount = parseAmountToken(text);
     if (!amount) {
-      await sendMessage(chatId, "Summani to'g'ri kiriting. Masalan: <code>200000</code>", {
+      await sendMessage(chatId, "Summani to'g'ri kiriting. Masalan: <code>200 000</code>", {
         reply_markup: cancelMarkup(),
       });
       return;
@@ -976,7 +993,7 @@ async function handleMessage(msg) {
     const isZero = /^0+$/.test(text.trim());
     const target = isZero ? 0 : parseAmountToken(text);
     if (target === null) {
-      await sendMessage(chatId, "Balansni raqam bilan yuboring. Masalan: <code>1850000</code>", {
+      await sendMessage(chatId, "Balansni raqam bilan yuboring. Masalan: <code>1 850 000</code>", {
         reply_markup: cancelMarkup(),
       });
       return;
@@ -991,7 +1008,7 @@ async function handleMessage(msg) {
     return;
   }
 
-  // Bo'sh holatda tez kiritish: "45000 tushlik" -> xarajat; "50000" -> tanlash
+  // Bo'sh holatda tez kiritish: "45 000 tushlik" -> xarajat; "50 000" -> tanlash
   const quick = parseQuickEntry(text);
   if (quick) {
     if (quick.note) {
@@ -1024,7 +1041,7 @@ async function handleMessage(msg) {
     return;
   }
 
-  await sendMessage(chatId, "Tushunmadim 😊\nXarajat uchun <code>45000 tushlik</code> deb yozing yoki /yordam buyrug'ini bosing.", {
+  await sendMessage(chatId, "Tushunmadim 😊\nXarajat uchun <code>45 000 tushlik</code> deb yozing yoki /yordam buyrug'ini bosing.", {
     reply_markup: MAIN_KB,
   });
 }
